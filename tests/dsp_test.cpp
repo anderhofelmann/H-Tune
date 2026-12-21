@@ -214,6 +214,21 @@ int main(int argc, char** argv)
         check(snr > 25, buf);
     }
 
+    // timbre (formantes): muda a cor da voz sem mudar a nota
+    for (float fm : {3.f, -3.f}) {
+        // voz grave (Lá2, 110 Hz): harmônicos densos, os formantes aparecem com precisão
+        const std::vector<Note> grave = {{45, 1.5, 0}, {47, 1.0, 0}};
+        const auto in = makeVoice(grave, false);
+        Engine e; e.prepare(SR); e.setSections(&dmaior, 1); e.amount = 0.f; e.formant = fm;
+        const auto out = run(e, in);
+        double a1, a2, b1, b2; formants(in, a1, a2); formants(out, b1, b2);
+        const auto pi = analyzePitch(in), po = analyzePitch(out);
+        double d = 0; int c = 0; for (size_t k = 30; k < std::min(pi.size(), po.size()) - 30; ++k) if (pi[k] > 0 && po[k] > 0) { d += std::fabs(po[k] - pi[k]); ++c; }
+        const double expect = a1 * std::pow(2.0, fm / 12.0);
+        char buf[200]; std::snprintf(buf, sizeof buf, "timbre %+.0f semitons: 1º formante %.0f → %.0f Hz (esperado ~%.0f), nota igual (diferença %.1f cents)", fm, a1, b1, expect, c ? d / c * 100 : 999);
+        check(std::fabs(b1 - expect) / expect < 0.08 && c && d / c * 100 < 4, buf);
+    }
+
     // nota longa com a naturalidade padrão (65%): chega na nota certa
     {
         const std::vector<Note> m2 = {{63, 1.2, +65}, {72, 1.2, +30}};
@@ -320,6 +335,39 @@ int main(int argc, char** argv)
             const double db = 20 * std::log10(rmsOf(out, 4) / rmsOf(in, 4)), db0 = 20 * std::log10(rmsOf(out, 3) / rmsOf(in, 3));
             std::snprintf(buf, sizeof buf, "editor: volume da nota 5 %.1f dB (pedido −6); vizinha %.1f dB", db, db0);
             check(std::fabs(db + 6) < 0.6 && std::fabs(db0) < 0.6, buf);
+
+            // mover no tempo: nota 4 (Si, começa em 2,2 s) adiantada 100 ms
+            {
+                auto v = notes; v[2].target = v[2].center; v[4].gainDb = 0; // sem as edições anteriores
+                v[3].timeShift = -0.1f;
+                Engine mv; mv.prepare(SR); mv.editorMode = true; mv.setEditorLatency(true); mv.notes = v.data(); mv.nNotes = int(v.size());
+                const auto o2 = runTL(mv, in);
+                const auto p2 = analyzePitch(o2);
+                double s = 0; int c = 0; for (int k = 172; k < 178; ++k) if (p2[size_t(k)] > 0) { s += p2[size_t(k)]; ++c; }
+                const double early = c ? s / c : 0;
+                std::snprintf(buf, sizeof buf, "editor: nota adiantada 100 ms já soa em 1,72–1,78 s: %.2f (Si cantado = 71,18; antes ali era Lá, 68,78)", early);
+                check(std::fabs(early - 71.18) < 0.3, buf);
+                std::snprintf(buf, sizeof buf, "editor: atraso no modo editor %.0f ms (para poder adiantar notas)", mv.latency() * 1000.0 / SR);
+                check(mv.latency() * 1000.0 / SR < 200, buf);
+            }
+
+            // quantizar: com 120 bpm e grade de colcheia (0,25 s), os inícios caem na grade
+            {
+                auto v = notes;
+                an.bpm = 120; an.beatsPerBar = 4; an.bar1Frame = 0;
+                quantizeNotes(v, an, 0.5, 1.f);
+                double worst = 0; int inReach = 0;
+                for (const EditNote& n : v) {
+                    const double s = double(n.start) / SR + n.timeShift, g = std::round(s / 0.25) * 0.25;
+                    if (std::fabs(std::round(double(n.start) / SR / 0.25) * 0.25 - double(n.start) / SR) <= 0.15) { worst = std::max(worst, std::fabs(s - g)); ++inReach; }
+                }
+                std::snprintf(buf, sizeof buf, "editor: quantizar em colcheias: %d notas no alcance, maior distância da grade %.1f ms", inReach, worst * 1000);
+                check(inReach >= 7 && worst < 0.002, buf);
+                auto h = notes; quantizeNotes(h, an, 0.5, 0.5f);
+                const double half = double(h[1].timeShift), full = double(v[1].timeShift);
+                std::snprintf(buf, sizeof buf, "editor: quantizar com força 50%% move metade (%.0f ms de %.0f ms)", half * 1000, full * 1000);
+                check(std::fabs(half - full / 2) < 0.002, buf);
+            }
 
             // dividir uma nota em duas
             auto v = notes; const int64_t mid = (v[4].start + v[4].end) / 2;

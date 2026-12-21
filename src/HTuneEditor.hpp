@@ -96,6 +96,8 @@ struct EditNote {
     float transition = 0.03f;   // tempo de chegada na nota (s)
     float level = 0;            // volume médio cantado (RMS), para desenhar a espessura
     uint32_t flags = 0;
+    float timeShift = 0;        // mover no tempo (s): + atrasa, − adianta (até ±0,15 s)
+    float formant = 0;          // timbre (semitons): + mais claro, − mais escuro
 };
 
 inline bool noteLess(const EditNote& a, const EditNote& b) { return a.start < b.start; }
@@ -110,6 +112,23 @@ inline int findNote(const EditNote* n, int count, int64_t t)
         else hi = mid - 1;
     }
     return (found >= 0 && t < n[found].end) ? found : -1;
+}
+
+// nota que SOA no instante t (já com o tempo movido); maxShift em amostras
+inline int findDestNote(const EditNote* n, int count, int64_t t, double sr)
+{
+    const int64_t maxShift = int64_t(0.16 * sr);
+    int lo = 0, hi = count - 1, k = -1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (n[mid].start <= t + maxShift) { k = mid; lo = mid + 1; }
+        else hi = mid - 1;
+    }
+    for (int j = k; j >= 0 && j > k - 4; --j) {
+        const int64_t d = int64_t(double(n[j].timeShift) * sr);
+        if (t >= n[j].start + d && t < n[j].end + d) return j;
+    }
+    return -1;
 }
 
 // mediana do miolo (20% a 80%) dos pontos com voz
@@ -194,6 +213,27 @@ inline bool splitNote(std::vector<EditNote>& notes, size_t idx, int64_t t, const
     return true;
 }
 
+// Quantizar: puxa o início de cada nota para a grade rítmica mais próxima.
+// grid = fração da semínima (1 = semínima, 0,5 = colcheia, 0,25 = semicolcheia);
+// strength 0..1 (1 = exatamente na grade). Notas "mantidas" ficam como estão.
+// Cada nota anda no máximo ±0,15 s (o limite do "mover no tempo").
+inline int quantizeNotes(std::vector<EditNote>& notes, const Analysis& a, double grid, float strength)
+{
+    const double sr = a.sampleRate.load();
+    const double step = 60.0 / std::max(1.0, a.bpm.load()) * sr * grid; // amostras por divisão
+    const double origin = a.bar1Frame.load();
+    int moved = 0;
+    for (EditNote& n : notes) {
+        if (n.flags & kNoteKept) continue;
+        const double g = origin + std::round((double(n.start) - origin) / step) * step;
+        double sh = (g - double(n.start)) / sr * double(strength);
+        sh = std::max(-0.15, std::min(0.15, sh));
+        if (std::fabs(sh - double(n.timeShift)) > 1e-4) ++moved;
+        n.timeShift = float(sh);
+    }
+    return moved;
+}
+
 // ── texto das edições (salvo na sessão e enviado ao áudio) ──
 inline std::string notesToString(const std::vector<EditNote>& v)
 {
@@ -201,8 +241,8 @@ inline std::string notesToString(const std::vector<EditNote>& v)
     s.reserve(v.size() * 64);
     char buf[160];
     for (const EditNote& n : v) {
-        std::snprintf(buf, sizeof buf, "%lld,%lld,%.3f,%.3f,%.2f,%.2f,%.3f,%.4f,%u;", (long long)n.start, (long long)n.end,
-                      n.center, n.target, n.gainDb, n.vibrato, n.transition, n.level, n.flags);
+        std::snprintf(buf, sizeof buf, "%lld,%lld,%.3f,%.3f,%.2f,%.2f,%.3f,%.4f,%u,%.4f,%.2f;", (long long)n.start, (long long)n.end,
+                      n.center, n.target, n.gainDb, n.vibrato, n.transition, n.level, n.flags, n.timeShift, n.formant);
         s += buf;
     }
     return s;
@@ -213,12 +253,16 @@ inline int parseNotes(const char* text, EditNote* out, int maxCount)
     int n = 0;
     const char* p = text;
     while (p && *p && n < maxCount) {
-        long long a = 0, b = 0; float c, t, g, v, tr, lv; unsigned fl = 0; int used = 0;
-        if (std::sscanf(p, "%lld,%lld,%f,%f,%f,%f,%f,%f,%u;%n", &a, &b, &c, &t, &g, &v, &tr, &lv, &fl, &used) < 9 || used == 0) break;
+        long long a = 0, b = 0; float c, t, g, v, tr, lv, ts = 0, fm = 0; unsigned fl = 0; int used = 0;
+        if (std::sscanf(p, "%lld,%lld,%f,%f,%f,%f,%f,%f,%u,%f,%f;%n", &a, &b, &c, &t, &g, &v, &tr, &lv, &fl, &ts, &fm, &used) < 11 || used == 0) {
+            ts = 0; fm = 0; used = 0; // formato antigo, sem tempo e timbre
+            if (std::sscanf(p, "%lld,%lld,%f,%f,%f,%f,%f,%f,%u;%n", &a, &b, &c, &t, &g, &v, &tr, &lv, &fl, &used) < 9 || used == 0) break;
+        }
         if (b > a) {
             EditNote& e = out[n++];
             e.start = a; e.end = b; e.center = c; e.target = t; e.gainDb = std::max(-24.f, std::min(12.f, g));
             e.vibrato = std::max(0.f, std::min(1.f, v)); e.transition = std::max(0.005f, std::min(0.5f, tr)); e.level = lv; e.flags = fl;
+            e.timeShift = std::max(-0.15f, std::min(0.15f, ts)); e.formant = std::max(-6.f, std::min(6.f, fm));
         }
         p += used;
     }

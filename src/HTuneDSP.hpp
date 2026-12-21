@@ -215,6 +215,16 @@ public:
     float naturalness = 0.65f; // 0..1 deixa os deslizes
     bool keepVibrato = true;
     bool listenOriginal = false;
+    float formant = 0.f;        // timbre global (semitons)
+
+    // no editor: atraso extra para poder adiantar notas (até 160 ms)
+    void setEditorLatency(bool on)
+    {
+        const int want = on ? int(0.16 * sr) : 0;
+        if (want == extraLook) return;
+        extraLook = want;
+        latencyFrames = lookIn + extraLook + maxPeriod;
+    }
 
     void setSections(const Section* s, int count)
     {
@@ -259,7 +269,7 @@ public:
             ++w;
 
             extendMarks();
-            while (nextSyn <= double(w - lookIn))
+            while (nextSyn <= double(w - lookIn - extraLook))
                 placeGrain();
 
             const int64_t r = w - 1 - latencyFrames; // saída = entrada atrasada exatamente latencyFrames
@@ -274,7 +284,7 @@ public:
                 else if (editorMode) {
                     // volume da nota que está saindo agora (com rampa de ~10 ms)
                     float g = 1.f;
-                    const int k = notes && nNotes ? findNote(notes, nNotes, r + offset) : -1;
+                    const int k = notes && nNotes ? findDestNote(notes, nNotes, r + offset, sr) : -1;
                     if (k >= 0 && notes[k].gainDb != 0.f) g = std::pow(10.f, notes[k].gainDb / 20.f);
                     gainCur += (g - gainCur) * gainCoef;
                     y *= gainCur;
@@ -469,7 +479,8 @@ private:
     }
 
     // ── correção: decide para qual nota ir e quanto deslocar ──
-    float computeShift(int64_t t, float& detMidi, bool& voiced)
+    // t: instante de onde vem o som (origem); destK: nota que soa agora (editor)
+    float computeShift(int64_t t, float& detMidi, bool& voiced, int destK = -1)
     {
         const Estimate* e = estimateAt(t);
         voiced = e && e->voiced;
@@ -483,7 +494,7 @@ private:
         detMidi = e->midi;
         if (editorMode) {
             // nota editada que contém este instante: vai para a nota pedida
-            const int k = notes && nNotes ? findNote(notes, nNotes, t + offset) : -1;
+            const int k = destK;
             float desired = 0.f, tau = 0.03f;
             if (k >= 0) {
                 const EditNote& nt = notes[k];
@@ -555,38 +566,65 @@ private:
 
     void placeGrain()
     {
-        const double s0 = nextSyn;
+        const double s0 = nextSyn; // instante em que este ciclo vai soar
+
+        // editor: de onde vem o som (nota movida no tempo) e timbre da nota
+        double src = s0;
+        bool mute = false;
+        int destK = -1;
+        float form = formant;
+        if (editorMode && notes && nNotes) {
+            destK = findDestNote(notes, nNotes, int64_t(s0) + offset, sr);
+            if (destK >= 0) {
+                src = s0 - double(notes[destK].timeShift) * sr;
+                form += notes[destK].formant;
+            } else {
+                // lugar de onde uma nota saiu (foi movida): fica em silêncio
+                const int ok = findNote(notes, nNotes, int64_t(s0) + offset);
+                if (ok >= 0 && notes[ok].timeShift != 0.f) mute = true;
+            }
+        }
+
         float detMidi = 0; bool voiced = false;
-        const float shift = computeShift(int64_t(s0), detMidi, voiced);
+        const float shift = computeShift(int64_t(src), detMidi, voiced, destK);
         const float ratio = std::exp2(shift / 12.f);
+        const float q = std::exp2(form / 12.f); // > 1: formantes sobem (voz mais clara)
 
         const size_t cap = marks.size();
-        const size_t ak = nearestMark(s0, double(w - maxPeriod - 2));
+        const size_t ak = nearestMark(src, double(w - maxPeriod - 2));
         const double a = marks[ak];
         const float T = std::min(periodAt(int64_t(a)), float(maxPeriod));
         // espaçamento real até o próximo ciclo: sem correção, o som sai idêntico
         const size_t nk = (ak + 1) % cap;
         double spacing = T;
         if (nk != markTail) { const double d = marks[nk] - a; if (d > T * 0.5 && d < T * 1.5) spacing = d; }
-        // sem correção (ou sem voz): o ciclo volta exatamente ao seu lugar
+        // sem correção nem timbre: o ciclo volta exatamente ao seu lugar
         double s = s0;
-        if (std::fabs(shift) < 1e-3f) s = a;
+        if (std::fabs(shift) < 1e-3f && std::fabs(form) < 1e-3f) s = a + (s0 - src);
         nextSyn = std::max(s0 + 1.0, s + spacing / double(ratio));
 
         // janela assimétrica: sobe desde o ciclo anterior e desce até o próximo.
         // Janelas vizinhas somam 1, então nada some nem estoura.
-        const int64_t ai = int64_t(std::lround(a)), si = int64_t(std::lround(s));
+        const int64_t si = int64_t(std::lround(s));
         const int64_t readPos = w - 1 - latencyFrames;
         const float lo = 0.5f * T, hi = 1.5f * T;
         int L = int(std::min(hi, std::max(lo, float(s - prevSyn))));
         int R = int(std::min(hi, std::max(lo, float(nextSyn - s))));
         L = std::max(2, std::min<int>(L, int(si - readPos - 1)));
         R = std::max(2, R);
-        for (int k = -L; k < R; ++k) {
-            const float wv = k < 0 ? hann[size_t(float(k + L) / L * 2048.f)] : hann[2048 + size_t(float(k) / R * 2047.f)];
-            const size_t o = size_t(si + k) & mask;
-            acc[o] += inBuf[size_t(ai + k) & mask] * wv;
-            wsum[o] += wv;
+        if (!mute) {
+            const double newest = double(w - 1);
+            for (int k = -L; k < R; ++k) {
+                const float wv = k < 0 ? hann[size_t(float(k + L) / L * 2048.f)] : hann[2048 + size_t(float(k) / R * 2047.f)];
+                // timbre: o ciclo é lido mais rápido (formantes sobem) ou mais devagar (descem)
+                const double pos = std::min(newest, a + double(k) * q);
+                const int64_t i0 = int64_t(std::floor(pos));
+                const float fr = float(pos - double(i0));
+                const float x = inBuf[size_t(i0) & mask] * (1.f - fr) + inBuf[size_t(i0 + 1) & mask] * fr;
+                const size_t o = size_t(si + k) & mask;
+                acc[o] += x * wv;
+                wsum[o] += wv;
+            }
         }
         prevSyn = s;
 
@@ -610,6 +648,7 @@ private:
     size_t estHead = 0;
     int estCount = 0;
     double nextSyn = 0, prevSyn = 0;
+    int extraLook = 0;
 
     float corr = 0, centerMidi = -1, targetMidi = -1, detSmooth = 0, slopeSmooth = 0;
     double noteSum = 0, noteDur = 0;
