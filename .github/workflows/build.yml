@@ -9,6 +9,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Publicar os pacotes na versão (ex.: v0.1.0-alfa); vazio = só compilar'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -51,7 +56,7 @@ jobs:
       - name: Empacotar
         id: pacote
         run: |
-          VERSAO="${GITHUB_REF_NAME}"
+          VERSAO="${{ github.event.inputs.versao || github.ref_name }}"
           case "$VERSAO" in v*) ;; *) VERSAO="dev-${GITHUB_SHA::7}" ;; esac
           NOME="h-tune-${VERSAO}-linux-${{ matrix.arch }}"
           mkdir -p "pacote/h-tune"
@@ -64,7 +69,7 @@ jobs:
 
       - name: Pacote .deb (instala com dois cliques)
         run: |
-          VERSAO="${GITHUB_REF_NAME}"
+          VERSAO="${{ github.event.inputs.versao || github.ref_name }}"
           case "$VERSAO" in v*) VERSAO="${VERSAO#v}" ;; *) VERSAO="0.1.0-dev-${GITHUB_SHA::7}" ;; esac
           case "${{ matrix.arch }}" in x86_64) ARQ=amd64 ;; aarch64) ARQ=arm64 ;; esac
           DEB=$(./empacotar-deb.sh "$VERSAO" "$ARQ")
@@ -78,7 +83,7 @@ jobs:
             *.deb
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.versao != ''
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -90,9 +95,10 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.inputs.versao || github.ref_name }}
           files: |
             pacotes/*.tar.gz
             pacotes/*.deb
           generate_release_notes: true
           # versões alfa/beta aparecem como pré-lançamento
-          prerelease: ${{ contains(github.ref_name, 'alfa') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') }}
+          prerelease: ${{ contains(github.event.inputs.versao || github.ref_name, 'alfa') || contains(github.event.inputs.versao || github.ref_name, 'alpha') || contains(github.event.inputs.versao || github.ref_name, 'beta') }}
