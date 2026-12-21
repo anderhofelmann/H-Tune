@@ -16,6 +16,8 @@
 #include <cstring>
 #include <vector>
 
+#include "HTuneEditor.hpp"
+
 namespace htune {
 
 // ───────────────────────────── escalas e trechos ─────────────────────────────
@@ -165,6 +167,7 @@ public:
         yinD.assign(decN / 2 + 2, 0.f);
         hopDec = std::max(1, int(decRate * 0.004)); // uma estimativa a cada 4 ms
 
+        gainCoef = float(1.0 - std::exp(-1.0 / (0.01 * sr)));
         aaf1.lowpass(sr, decRate * 0.42, 0.54);
         aaf2.lowpass(sr, decRate * 0.42, 1.31);
 
@@ -193,6 +196,19 @@ public:
     }
 
     int latency() const { return latencyFrames; }
+
+    // ── editor de notas ──
+    Analysis* analysis = nullptr;   // onde a análise é gravada (dono: o plugin)
+    bool analyzing = false;         // gravar a análise enquanto a música toca
+    bool editorMode = false;        // corrigir pelas notas editadas (em vez do automático)
+    const EditNote* notes = nullptr;
+    int nNotes = 0;
+    // posição da música no início deste bloco de áudio (amostras)
+    void setTimeline(bool isPlaying, int64_t frameAtBlockStart)
+    {
+        playing = isPlaying;
+        offset = frameAtBlockStart - w;
+    }
 
     // parâmetros
     float amount = 0.8f;       // 0..1 quanto puxa para a nota
@@ -255,13 +271,21 @@ public:
                 acc[ri] = 0.f; wsum[ri] = 0.f;
                 if (listenOriginal)
                     y = inBuf[ri];
+                else if (editorMode) {
+                    // volume da nota que está saindo agora (com rampa de ~10 ms)
+                    float g = 1.f;
+                    const int k = notes && nNotes ? findNote(notes, nNotes, r + offset) : -1;
+                    if (k >= 0 && notes[k].gainDb != 0.f) g = std::pow(10.f, notes[k].gainDb / 20.f);
+                    gainCur += (g - gainCur) * gainCoef;
+                    y *= gainCur;
+                }
             }
             out[i] = y;
         }
     }
 
 private:
-    struct Estimate { int64_t t = 0; float midi = 0; bool voiced = false; };
+    struct Estimate { int64_t t = 0; float midi = 0; bool voiced = false; float rms = 0; };
 
     // ── detecção (YIN sobre o sinal decimado, refinada na taxa cheia) ──
     void runDetector()
@@ -327,6 +351,10 @@ private:
                 else octaveGuard = 0;
             }
         }
+        e.rms = rms;
+        // grava a análise (um ponto a cada 8 ms), presa à posição da música
+        if (analysis && analyzing && playing && (recSkip++ & 1) == 0)
+            analysis->append(e.t + offset, e.voiced ? e.midi : 0.f, rms);
         est[estHead] = e;
         estHead = (estHead + 1) % est.size();
         estCount = std::min<int>(estCount + 1, int(est.size()));
@@ -453,6 +481,23 @@ private:
             return corr;
         }
         detMidi = e->midi;
+        if (editorMode) {
+            // nota editada que contém este instante: vai para a nota pedida
+            const int k = notes && nNotes ? findNote(notes, nNotes, t + offset) : -1;
+            float desired = 0.f, tau = 0.03f;
+            if (k >= 0) {
+                const EditNote& nt = notes[k];
+                desired = nt.target - nt.center;
+                tau = nt.transition;
+                if (nt.vibrato < 0.999f) // achata a oscilação em volta do centro
+                    desired += (1.f - nt.vibrato) * std::max(-1.5f, std::min(1.5f, nt.center - detMidi));
+                targetMidi = nt.target;
+            } else targetMidi = std::round(detMidi);
+            lastVoiced = true;
+            corr += float((desired - corr) * (1.0 - std::exp(-dt / tau)));
+            corr = std::max(-12.f, std::min(12.f, corr));
+            return corr;
+        }
         // centro da nota: segue devagar dentro da nota (o vibrato fica de fora)
         // e rápido quando a voz muda de nota
         // nota nova: média desde o início da nota (assenta rápido e cancela o vibrato);
@@ -571,6 +616,10 @@ private:
     bool lastVoiced = false;
     Section sections[kMaxSections];
     int nSections = 1, curBar = 1;
+    bool playing = false;
+    int64_t offset = 0;
+    int recSkip = 0;
+    float gainCur = 1.f, gainCoef = 0.002f;
 };
 
 } // namespace htune

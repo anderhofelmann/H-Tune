@@ -264,6 +264,69 @@ int main(int argc, char** argv)
         check(e.latency() * 1000.0 / sr < 40, buf);
     }
 
+    // ── editor de notas ──
+    {
+        auto runTL = [&](Engine& e, const std::vector<float>& in) { // como o Ardour: posição da música a cada bloco
+            std::vector<float> out(in.size() + e.latency());
+            std::vector<float> padIn(in); padIn.resize(out.size(), 0.f);
+            for (size_t i = 0; i < out.size(); i += 256) {
+                const int n = int(std::min<size_t>(256, out.size() - i));
+                e.setTimeline(true, int64_t(i));
+                e.process(padIn.data() + i, out.data() + i, n);
+            }
+            out.erase(out.begin(), out.begin() + e.latency());
+            return out;
+        };
+        const auto in = makeVoice(mel, true);
+        static Analysis an;
+        an.clear(); an.sampleRate = SR;
+        Engine rec; rec.prepare(SR); rec.analysis = &an; rec.analyzing = true; rec.amount = 0.f;
+        runTL(rec, in);
+        auto notes = segmentNotes(an, SR);
+        char buf[200];
+        bool centersOk = notes.size() == mel.size();
+        for (size_t k = 0; centersOk && k < notes.size(); ++k)
+            centersOk = std::fabs(notes[k].center - float(mel[k].midi + mel[k].cents / 100)) < 0.08f;
+        std::snprintf(buf, sizeof buf, "editor: análise achou %zu notas (cantadas: %zu), centros certos", notes.size(), mel.size());
+        check(centersOk, buf);
+
+        if (notes.size() == mel.size()) {
+            // salvar e carregar na sessão
+            const std::string enc = an.encode();
+            static Analysis an2; an2.decode(enc);
+            bool same = an2.size() == an.size();
+            for (int i = 0; same && i < an.size(); i += 7) same = std::fabs(an2[i].midi - an[i].midi) < 0.01f && an2[i].t == an[i].t;
+            std::snprintf(buf, sizeof buf, "editor: análise salva e recarregada igual (%d pontos, %zu KB de texto)", an.size(), enc.size() / 1024);
+            check(same, buf);
+            EditNote parsed[64];
+            const int np = parseNotes(notesToString(notes).c_str(), parsed, 64);
+            check(np == int(notes.size()) && parsed[3].start == notes[3].start && std::fabs(parsed[3].center - notes[3].center) < 0.01f, "editor: notas salvas e recarregadas iguais");
+
+            // edição: nota 3 (Lá-22, 68,78) vai para Si (71); nota 5 (Dó) 6 dB mais baixa
+            notes[2].target = 71.f; notes[2].flags |= kNoteManual;
+            notes[4].gainDb = -6.f;
+            Engine ed; ed.prepare(SR); ed.editorMode = true; ed.notes = notes.data(); ed.nNotes = int(notes.size());
+            const auto out = runTL(ed, in);
+            const auto p = analyzePitch(out);
+            auto noteMean = [&](int idx) { double t0 = 0; for (int k = 0; k < idx; ++k) t0 += mel[size_t(k)].dur;
+                const int a = int((t0 + mel[size_t(idx)].dur * 0.35) / 0.01), b = int((t0 + mel[size_t(idx)].dur * 0.85) / 0.01);
+                double s = 0; int c = 0; for (int k = a; k < b; ++k) if (p[size_t(k)] > 0) { s += p[size_t(k)]; ++c; } return c ? s / c : 0.0; };
+            const double moved = noteMean(2), kept = noteMean(0), kept2 = noteMean(6);
+            std::snprintf(buf, sizeof buf, "editor: nota arrastada 68,78 → %.2f (pedido 71); outras intactas: %.2f e %.2f", moved, kept, kept2);
+            check(std::fabs(moved - 71) < 0.05 && std::fabs(kept - 63.65) < 0.05 && std::fabs(kept2 - 66.85) < 0.05, buf);
+            auto rmsOf = [&](const std::vector<float>& x, int idx) { double t0 = 0; for (int k = 0; k < idx; ++k) t0 += mel[size_t(k)].dur;
+                const size_t a = size_t((t0 + mel[size_t(idx)].dur * 0.3) * SR), b = size_t((t0 + mel[size_t(idx)].dur * 0.8) * SR);
+                double s = 0; for (size_t k = a; k < b; ++k) s += double(x[k]) * x[k]; return std::sqrt(s / double(b - a)); };
+            const double db = 20 * std::log10(rmsOf(out, 4) / rmsOf(in, 4)), db0 = 20 * std::log10(rmsOf(out, 3) / rmsOf(in, 3));
+            std::snprintf(buf, sizeof buf, "editor: volume da nota 5 %.1f dB (pedido −6); vizinha %.1f dB", db, db0);
+            check(std::fabs(db + 6) < 0.6 && std::fabs(db0) < 0.6, buf);
+
+            // dividir uma nota em duas
+            auto v = notes; const int64_t mid = (v[4].start + v[4].end) / 2;
+            check(splitNote(v, 4, mid, an) && v.size() == notes.size() + 1 && v[5].start == mid, "editor: dividir uma nota em duas");
+        }
+    }
+
     // desempenho: 30 s de voz com correção
     {
         std::vector<Note> longMel; for (int k = 0; k < 6; ++k) for (const Note& n : mel) longMel.push_back(n);
