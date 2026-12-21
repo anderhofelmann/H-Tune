@@ -45,6 +45,9 @@ static std::vector<float> makeVoice(const std::vector<Note>& notes, bool vibrato
         }
         prevMidi = target;
     }
+    float pk = 1e-9f;
+    for (float v : out) pk = std::max(pk, std::fabs(v));
+    for (float& v : out) v *= 0.5f / pk; // pico em -6 dB: nada de saturação
     return out;
 }
 
@@ -137,8 +140,33 @@ static std::vector<float> run(Engine& e, const std::vector<float>& in)
     return out;
 }
 
-int main()
+static std::vector<float> readWav16(const char* path)
 {
+    std::vector<float> x; FILE* f = std::fopen(path, "rb"); if (!f) return x;
+    char hdr[44]; if (std::fread(hdr, 1, 44, f) != 44) { std::fclose(f); return x; }
+    int16_t s; while (std::fread(&s, 2, 1, f) == 1) x.push_back(s / 32768.f);
+    std::fclose(f); return x;
+}
+
+int main(int argc, char** argv)
+{
+    // "dsp_test analisar arquivo.wav": erro de afinação da melodia de teste num arquivo
+    if (argc == 3 && std::string(argv[1]) == "analisar") {
+        const std::vector<Note> m = {{64, 0.6, -35}, {67, 0.5, +28}, {69, 0.7, -22}, {71, 0.4, +18}, {72, 0.8, -30},
+                                     {69, 0.5, +33}, {67, 0.6, -15}, {65, 0.5, +26}, {64, 0.9, -38}};
+        const auto x = readWav16(argv[2]);
+        double f1, f2; formants(x, f1, f2);
+        std::printf("%s: erro médio %.1f cents · formantes %.0f/%.0f Hz\n", argv[2], meanCentsError(analyzePitch(x), m, 0), f1, f2);
+        return 0;
+    }
+    // "dsp_test processar entrada.wav saida.wav correcao naturalidade": o motor direto, sem o plugin
+    if (argc == 6 && std::string(argv[1]) == "processar") {
+        const auto x = readWav16(argv[2]);
+        Section d{1, 0, kScaleMajor};
+        Engine e; e.prepare(SR); e.setSections(&d, 1); e.amount = float(std::atof(argv[4]) / 100); e.naturalness = float(std::atof(argv[5]) / 100);
+        writeWav(argv[3], run(e, x));
+        return 0;
+    }
     int fails = 0;
     auto check = [&](bool ok, const std::string& what) { std::printf("%s %s\n", ok ? "[ok]  " : "[FALHA]", what.c_str()); if (!ok) ++fails; };
 

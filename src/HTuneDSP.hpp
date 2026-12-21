@@ -43,9 +43,10 @@ inline uint16_t scaleMask(int key, int scale)
 }
 
 struct Section {
-    int bar = 1;   // compasso onde o trecho começa (o primeiro é 1)
-    int key = 0;   // 0 = Dó ... 11 = Si
-    int scale = kScaleMajor;
+    int bar;   // compasso onde o trecho começa (o primeiro é 1)
+    int key;   // 0 = Dó ... 11 = Si
+    int scale;
+    Section(int b = 1, int k = 0, int s = kScaleMajor) : bar(b), key(k), scale(s) {}
 };
 
 static constexpr int kMaxSections = 64;
@@ -149,7 +150,7 @@ public:
         latencyFrames = lookIn + maxPeriod;
 
         size = 1;
-        while (size < 8 * (latencyFrames + maxPeriod) + 4096)
+        while (size < size_t(8 * (latencyFrames + maxPeriod) + 4096))
             size <<= 1;
         mask = size - 1;
         inBuf.assign(size, 0.f);
@@ -158,7 +159,7 @@ public:
 
         decN = int(std::ceil(2.2 * decRate / kMinFreq)); // janela do detector (≈ 2 períodos do grave)
         decSize = 1;
-        while (decSize < 4 * decN) decSize <<= 1;
+        while (decSize < size_t(4 * decN)) decSize <<= 1;
         decMask = decSize - 1;
         decBuf.assign(decSize, 0.f);
         yinD.assign(decN / 2 + 2, 0.f);
@@ -183,7 +184,7 @@ public:
         std::fill(wsum.begin(), wsum.end(), 0.f);
         std::fill(decBuf.begin(), decBuf.end(), 0.f);
         w = 0; dw = 0; decCount = 0; hopCount = 0;
-        markHead = markTail = 0;
+        markHead = markTail = 0; lastMarkVoiced = false;
         estHead = 0; estCount = 0;
         nextSyn = double(int(sr / 150.0)); prevSyn = 0;
         lastSynTime = 0;
@@ -207,7 +208,7 @@ public:
     void setBar(int bar) { curBar = std::max(1, bar); }
 
     // saídas para a tela
-    float outDetMidi = 0, outTgtMidi = 0;
+    float outDetMidi = 0, outTgtMidi = 0, outShift = 0;
     bool outVoiced = false;
     int outSection = 0;
 
@@ -387,15 +388,34 @@ private:
             if (int64_t(cand) + rad + 1 >= w) break;
             double pos = cand;
             const Estimate* e = estimateAt(int64_t(cand));
-            if (e && e->voiced) {
+            if (e && e->voiced && lastMarkVoiced && int64_t(cand) + rad + int(T) / 2 + 1 < w) {
+                // alinha pelo formato da onda: o ciclo novo começa na mesma "fase" do anterior
+                // (mais robusto que procurar o pico, inclusive com áudio saturado)
+                const int half = std::max(4, int(T) / 2), step = half > 64 ? 2 : 1;
+                const int64_t l = int64_t(std::lround(last));
+                float bestScore = -1e30f;
+                for (int k = -rad; k <= rad; ++k) {
+                    const int64_t c = int64_t(cand) + k;
+                    float dot = 0, en = 1e-9f;
+                    for (int j = -half; j < half; j += step) {
+                        const float b = inBuf[size_t(c + j) & mask];
+                        dot += inBuf[size_t(l + j) & mask] * b;
+                        en += b * b;
+                    }
+                    const float score = dot / std::sqrt(en);
+                    if (score > bestScore) { bestScore = score; pos = double(c); }
+                }
+            } else if (e && e->voiced) {
+                // primeiro ciclo da frase: começa no pico
                 float bestV = -1e9f;
                 for (int k = -rad; k <= rad; ++k) {
                     const int64_t idx = int64_t(cand) + k;
                     const float v = inBuf[size_t(idx) & mask];
                     if (v > bestV) { bestV = v; pos = double(idx); }
                 }
-                if (pos <= last + T * 0.5) pos = cand;
             }
+            if (pos <= last + T * 0.5) pos = cand;
+            lastMarkVoiced = e && e->voiced;
             marks[markTail] = pos;
             markTail = (markTail + 1) % cap;
             if (markTail == markHead) markHead = (markHead + 1) % cap; // descarta as muito antigas
@@ -445,9 +465,13 @@ private:
             if (noteDur < 0.25) centerMidi = float(noteSum / noteDur);
             else centerMidi += float((detMidi - centerMidi) * (1.0 - std::exp(-dt / 0.12)));
         }
-        // velocidade da voz (semitons/s): alta = deslize entre notas
-        const float slope = lastVoiced ? float(std::fabs(detMidi - prevDet) / dt) : 0.f;
-        prevDet = detMidi;
+        // velocidade da voz (semitons/s) numa versão suavizada da altura: só um
+        // deslize de verdade passa de ~6 st/s (o vibrato e o ruído da medição, não)
+        if (!lastVoiced) { detSmooth = detMidi; slopeSmooth = 0; }
+        const float prevSmooth = detSmooth;
+        detSmooth += float((detMidi - detSmooth) * (1.0 - std::exp(-dt / 0.06)));
+        slopeSmooth += float((std::fabs(detSmooth - prevSmooth) / dt - slopeSmooth) * (1.0 - std::exp(-dt / 0.03)));
+        const float slope = slopeSmooth;
         lastVoiced = true;
 
         const int si = sectionForBar(sections, nSections, curBar);
@@ -471,7 +495,7 @@ private:
 
         float desired = (targetMidi - ref) * amount;
         // durante um deslize, a naturalidade deixa a voz passar sem forçar a nota
-        desired *= 1.f / (1.f + naturalness * std::max(0.f, slope - 4.f) / 6.f);
+        desired *= 1.f / (1.f + naturalness * std::max(0.f, slope - 6.f) / 6.f);
         const double tau = 0.004 + double(naturalness * naturalness) * 0.28;
         corr += float((desired - corr) * (1.0 - std::exp(-dt / tau)));
         corr = std::max(-6.f, std::min(6.f, corr));
@@ -509,8 +533,8 @@ private:
         const int64_t ai = int64_t(std::lround(a)), si = int64_t(std::lround(s));
         const int64_t readPos = w - 1 - latencyFrames;
         const float lo = 0.5f * T, hi = 1.5f * T;
-        int L = int(std::clamp(float(s - prevSyn), lo, hi));
-        int R = int(std::clamp(float(nextSyn - s), lo, hi));
+        int L = int(std::min(hi, std::max(lo, float(s - prevSyn))));
+        int R = int(std::min(hi, std::max(lo, float(nextSyn - s))));
         L = std::max(2, std::min<int>(L, int(si - readPos - 1)));
         R = std::max(2, R);
         for (int k = -L; k < R; ++k) {
@@ -522,7 +546,7 @@ private:
         prevSyn = s;
 
         outVoiced = voiced;
-        if (voiced) { outDetMidi = detMidi; outTgtMidi = targetMidi; }
+        if (voiced) { outDetMidi = detMidi; outTgtMidi = targetMidi; outShift = shift; }
     }
 
     double sr = 48000;
@@ -536,12 +560,13 @@ private:
 
     std::vector<double> marks;
     size_t markHead = 0, markTail = 0;
+    bool lastMarkVoiced = false;
     std::vector<Estimate> est;
     size_t estHead = 0;
     int estCount = 0;
     double nextSyn = 0, prevSyn = 0;
 
-    float corr = 0, centerMidi = -1, targetMidi = -1, prevDet = 0;
+    float corr = 0, centerMidi = -1, targetMidi = -1, detSmooth = 0, slopeSmooth = 0;
     double noteSum = 0, noteDur = 0;
     bool lastVoiced = false;
     Section sections[kMaxSections];
