@@ -299,6 +299,10 @@
             txt(x + 14, ay, sk[i][0], 11.5f, 0xC3C9D4);
             txt(x + w - 14, ay, sk[i][1], 11, cText, true, ALIGN_RIGHT);
         }
+        if (voiceNotesSent > 0 && ay + 40 < y + h) {
+            txt(x + 14, y + h - 30, "Enviado ao H-Chord", 11.5f, cAccent, true);
+            txt(x + 14, y + h - 14, std::to_string(voiceNotesSent) + " notas · aba Harmonizar pela voz", 10.5f, cMuted);
+        }
     }
 
     void drawRollArea(float x, float y, float w, float h)

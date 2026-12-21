@@ -21,7 +21,7 @@ using namespace htune;
 class HTunePlugin : public Plugin {
 public:
     HTunePlugin()
-        : Plugin(kParamCount, 4 /* presets */, 3 /* estados: trechos, notas, análise */)
+        : Plugin(kParamCount, 4 /* presets */, 4 /* estados: trechos, notas, análise, voz */)
     {
         values[kAmount] = 80.f;
         values[kNaturalness] = 65.f;
@@ -149,7 +149,8 @@ protected:
         state.hints = kStateIsHostWritable;
         if (index == 0) { state.key = "sections"; state.label = "Trechos e tons"; state.defaultValue = "1:0:0"; }
         else if (index == 1) { state.key = "notes"; state.label = "Notas editadas"; state.defaultValue = ""; }
-        else { state.key = "analysis"; state.label = "Análise da voz"; state.defaultValue = ""; state.hints = kStateIsHostReadable; }
+        else if (index == 2) { state.key = "analysis"; state.label = "Análise da voz"; state.defaultValue = ""; state.hints = kStateIsHostReadable; }
+        else { state.key = "voz"; state.label = "Identificação da voz (para o H-Chord)"; state.defaultValue = ""; }
     }
 
     // ── valores ──
@@ -171,6 +172,10 @@ protected:
         }
         if (std::strcmp(key, "analysis") == 0)
             return analysis.size() > 0 ? String(analysis.encode().c_str()) : String();
+        if (std::strcmp(key, "voz") == 0) {
+            std::lock_guard<std::mutex> g(textLock);
+            return String(voiceId.c_str());
+        }
         return String();
     }
 
@@ -182,6 +187,10 @@ protected:
             applyNotes(value);
         else if (std::strcmp(key, "analysis") == 0 && value && *value)
             analysis.decode(value); // sessão sendo aberta
+        else if (std::strcmp(key, "voz") == 0) {
+            std::lock_guard<std::mutex> g(textLock);
+            voiceId = value ? value : "";
+        }
     }
 
     // ── áudio ──
@@ -329,6 +338,7 @@ private:
     std::atomic<bool> pendingNotes{false};
     std::mutex notesLock;
     std::string notesText;
+    std::string voiceId; // identificação desta voz no H-Chord (salva na sessão)
     bool wasAnalyzing = false;
     std::atomic<int64_t> playhead{0};
     std::atomic<bool> isPlaying{false};

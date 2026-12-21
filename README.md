@@ -23,6 +23,8 @@ Os corretores livres costumam ser difíceis de usar ou soar robóticos. O H-Tune
 - **Timbre (formantes):** deixe a voz mais clara ou mais escura sem mudar a nota, na voz toda (modo Automático) ou só numa nota (editor).
 - **Telas de qualquer tamanho:** a janela pode ser redimensionada, do notebook ao monitor grande.
 
+- **Junto com o [H-Chord](https://github.com/anderhofelmann/H-Chord):** depois de analisada no editor, cada voz envia as suas notas para o H-Chord, que reconhece os acordes cantados por um quarteto ou coro (com inversões) ou sugere acordes para uma melodia.
+
 Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 cents): o erro médio cai de **27 cents para cerca de 3 cents**, abaixo do que o ouvido percebe (~5), com o vibrato e os formantes preservados.
 
 > Voz solo (mono). Não corrige acordes. Atraso de ~33 ms, compensado automaticamente pelo Ardour.

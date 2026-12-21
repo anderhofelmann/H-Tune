@@ -38,5 +38,10 @@ EDITOR DE NOTAS (aba "Editor de notas")
   Edite a gravação no Ardour antes de analisar: as correções ficam presas à
   posição na música.
 
+H-CHORD
+  Depois de analisar no editor, as notas desta voz vão sozinhas para o
+  H-Chord (aba "Harmonizar pela voz"), que lê os acordes do seu quarteto
+  ou coro, ou sugere acordes para a melodia.
+
 Projeto livre (GPL v3): https://github.com/anderhofelmann/H-Tune
 Desenvolvido por Anderson Höfelmann com ajuda de IA (Claude, da Anthropic).

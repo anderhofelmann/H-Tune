@@ -12,6 +12,9 @@
 #include "../src/fonts/Fonts.hpp"
 
 #include <cmath>
+#include <cstdio>
+#include <random>
+#include <sys/stat.h>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -91,6 +94,8 @@ protected:
             secs = sectionsFromString(value);
             sel = std::min(sel, int(secs.size()) - 1);
             repaint();
+        } else if (std::strcmp(key, "voz") == 0) {
+            voiceId = value ? value : "";
         } else if (std::strcmp(key, "notes") == 0) {
             std::vector<EditNote> tmp(kMaxNotes);
             const int n = parseNotes(value ? value : "", tmp.data(), kMaxNotes);
@@ -109,6 +114,7 @@ protected:
         while (history.size() > 160) history.pop_front();
         if (toastTimer > 0) --toastTimer;
         if (editorTab || values[kAnalyze] > 0.5f || wasRecording) editorIdle();
+        if (++voiceTick % 60 == 0) syncVoice();
         repaint();
     }
 
@@ -292,6 +298,57 @@ private:
     }
 
     void toast(const std::string& msg) { toastText = msg; toastTimer = 150; }
+
+    // ── envia as notas desta voz para o H-Chord (aba "Harmonizar pela voz") ──
+    // Um arquivo por faixa em ~/.local/share/h-tune-vozes, atualizado sozinho
+    // quando as notas mudam. O H-Chord lê todas as vozes dessa pasta.
+    static std::string voicesDir()
+    {
+        const char* x = std::getenv("XDG_DATA_HOME");
+        if (x && *x) return std::string(x) + "/h-tune-vozes";
+        const char* h = std::getenv("HOME");
+        return std::string(h ? h : ".") + "/.local/share/h-tune-vozes";
+    }
+
+    void syncVoice()
+    {
+        HTunePlugin* p = plug();
+        if (!p || enotes.empty()) return;
+        const Analysis& a = p->getAnalysis();
+        const double sr = a.sampleRate.load();
+        std::string body;
+        char line[96];
+        for (const EditNote& e : enotes) {
+            const double s0 = warpToDst(enotes.data(), int(enotes.size()), double(e.start), sr);
+            const double s1 = warpToDst(enotes.data(), int(enotes.size()), double(e.end), sr);
+            std::snprintf(line, sizeof line, "nota %.0f %.0f %.3f\n", s0, s1, double(e.target));
+            body += line;
+        }
+        std::snprintf(line, sizeof line, "taxa %.0f\nbpm %.6f\ncompasso %.0f\ninicio %.0f\n", sr, a.bpm.load(), a.beatsPerBar.load(), a.bar1Frame.load());
+        const std::string head = line;
+        if (head + body == lastVoiceSent) return;
+        if (voiceId.empty()) {
+            std::random_device rd;
+            char id[24];
+            std::snprintf(id, sizeof id, "%08x%04x", rd(), rd() & 0xFFFF);
+            voiceId = id;
+            setState("voz", voiceId.c_str());
+        }
+        const std::string dir = voicesDir();
+        const char* h = std::getenv("HOME");
+        if (h) { mkdir((std::string(h) + "/.local").c_str(), 0755); mkdir((std::string(h) + "/.local/share").c_str(), 0755); }
+        mkdir(dir.c_str(), 0755);
+        const std::string path = dir + "/" + voiceId + ".txt", tmp = path + ".tmp";
+        FILE* f = std::fopen(tmp.c_str(), "w");
+        if (!f) return;
+        std::fprintf(f, "H-TUNE-VOZ 1\nid %s\n%s%s", voiceId.c_str(), head.c_str(), body.c_str());
+        std::fclose(f);
+        if (std::rename(tmp.c_str(), path.c_str()) == 0) {
+            if (lastVoiceSent.empty()) toast("Notas desta voz disponíveis no H-Chord (aba \"Harmonizar pela voz\").");
+            lastVoiceSent = head + body;
+            voiceNotesSent = int(enotes.size());
+        }
+    }
 
     // ───────────────────────────── desenho ─────────────────────────────
     void box(float x, float y, float w, float h, float r, uint32_t fillC, uint32_t strokeC = 0, float fa = 1.f)
@@ -639,6 +696,8 @@ private:
     int presetIndex = 0;
     std::string toastText;
     int toastTimer = 0;
+    std::string voiceId, lastVoiceSent;
+    int voiceTick = 0, voiceNotesSent = 0;
     FontId fReg = -1, fBold = -1, fSym = -1;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HTuneUI)
