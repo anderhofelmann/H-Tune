@@ -5,7 +5,7 @@
 Desenvolvido por Anderson Höfelmann **com ajuda de IA** (Claude, da Anthropic): o código foi escrito em conjunto com a IA, a partir das ideias, decisões e revisões do autor.
 
 > [!WARNING]
-> **Versão alfa (0.2.0-alfa), ainda não testada no Ardour.** O motor de áudio passou nos testes automáticos com voz sintética e o plugin foi testado num host LV2 de testes, mas **ainda não foi usado por ninguém numa sessão real do Ardour, com voz de verdade**. Pode ter falhas. Use em cópias dos seus projetos e conte o que encontrar em *Issues*.
+> **Versão alfa (0.1.0-alfa), ainda não testada no Ardour.** O motor de áudio passou nos testes automáticos com voz sintética e o plugin foi testado num host LV2 de testes, mas **ainda não foi usado por ninguém numa sessão real do Ardour, com voz de verdade**. Pode ter falhas. Use em cópias dos seus projetos e conte o que encontrar em *Issues*.
 
 *English below.*
 
@@ -35,7 +35,7 @@ Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 c
 |---|---|
 | ![Editor compacto](docs/editor-compacto.png) | ![Modo Automático](docs/h-tune.png) |
 
-*Capturas da versão 0.2.0-alfa com uma voz sintética de teste. Laranja = fora do lugar, azul = no lugar; a linha cinza é a voz cantada e a branca, como vai sair.*
+*Capturas da versão 0.1.0-alfa com uma voz sintética de teste. Laranja = fora do lugar, azul = no lugar; a linha cinza é a voz cantada e a branca, como vai sair.*
 
 ## Como usar o editor
 
@@ -90,7 +90,7 @@ H-Tune é um projeto independente, sem relação com a Antares ou com a marca Au
 
 ## English
 
-> **Alpha (0.2.0-alpha), not yet tested in a real Ardour session with a real voice.** Automated tests with synthetic voices pass; expect bugs. Please report issues.
+> **Alpha (0.1.0-alpha), not yet tested in a real Ardour session with a real voice.** Automated tests with synthetic voices pass; expect bugs. Please report issues.
 
 **Natural vocal pitch correction for Linux** (LV2, VST3, CLAP), designed for Ardour. It corrects only the *center* of each note, so vibrato, slides and the singer's timbre are kept (PSOLA pitch shifting). Each song section can have its own key and scale, following Ardour's bar position, which suits songs that modulate. A Melodyne-inspired **note editor** shows the analysed notes as blocks you can drag, with per-note volume, vibrato and transition. Developed by Anderson Höfelmann **with the help of AI** (Claude, by Anthropic).
 

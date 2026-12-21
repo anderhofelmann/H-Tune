@@ -45,7 +45,7 @@ protected:
     const char* getMaker() const override { return "Anderson Höfelmann"; }
     const char* getHomePage() const override { return "https://github.com/anderhofelmann/h-tune"; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
-    uint32_t getVersion() const override { return d_version(0, 2, 0); }
+    uint32_t getVersion() const override { return d_version(0, 1, 0); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
     {
