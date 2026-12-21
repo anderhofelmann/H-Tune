@@ -7,12 +7,14 @@
  * ocupar a janela: funciona de notebooks a monitores grandes.
  */
 #include "DistrhoUI.hpp"
+#include "HTunePlugin.hpp"
 #include "HTuneShared.hpp"
 #include "../src/fonts/Fonts.hpp"
 
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,7 +31,7 @@ Color hex(uint32_t rgb, float a = 1.f)
 }
 
 const uint32_t cBg = 0x14161B, cPanel = 0x1B1E25, cLine = 0x2A2E38, cDark = 0x12141A, cText = 0xE9ECF2,
-               cMuted = 0xA3AAB8, cDim = 0x8A92A2, cTeal = 0x3DDBB0, cAmber = 0xF2A541, cWhiteKey = 0xDDE2EA;
+               cMuted = 0xA3AAB8, cDim = 0x8A92A2, cAccent = 0x4C9BFF, cAmber = 0xF2A541, cWhiteKey = 0xDDE2EA;
 
 std::string noteName(float midi)
 {
@@ -39,7 +41,11 @@ std::string noteName(float midi)
 
 enum HitId {
     hNone, hTabAuto, hTabEditor, hPreset, hPresetItem, hPower, hDetect, hAddSection, hSegment, hDelete,
-    hBarMinus, hBarPlus, hKey, hScale, hKnobAmount, hKnobNat, hToggleVib, hToggleOrig
+    hBarMinus, hBarPlus, hKey, hScale, hKnobAmount, hKnobNat, hToggleVib, hToggleOrig,
+    // editor de notas
+    eUndo, eAnalyze, eConfirmYes, eConfirmNo, eCenter, eOsc, eToolSel, eToolSplit, eZoomIn, eZoomOut, eFit,
+    eOverview, eSectionJump, eRoll, eVolLane, eInsTune, eInsVib, eInsGain, eInsGainMinus, eInsGainPlus, eInsTrans,
+    eInsKept, eInsReset
 };
 
 struct Hit {
@@ -74,6 +80,7 @@ protected:
             setParameterValue(kHistSection, float(sel));
         }
         values[index] = value;
+        if (index == kEditorMode) editorTab = value > 0.5f;
         if (index < kOutDetected) repaint();
     }
 
@@ -82,6 +89,13 @@ protected:
         if (std::strcmp(key, "sections") == 0) {
             secs = sectionsFromString(value);
             sel = std::min(sel, int(secs.size()) - 1);
+            repaint();
+        } else if (std::strcmp(key, "notes") == 0) {
+            std::vector<EditNote> tmp(kMaxNotes);
+            const int n = parseNotes(value ? value : "", tmp.data(), kMaxNotes);
+            tmp.resize(size_t(n));
+            enotes = tmp;
+            esel = std::min(esel, int(enotes.size()) - 1);
             repaint();
         }
     }
@@ -93,12 +107,14 @@ protected:
         history.push_back({v ? values[kOutDetected] : 0.f, v ? values[kOutResult] : 0.f});
         while (history.size() > 160) history.pop_front();
         if (toastTimer > 0) --toastTimer;
+        if (editorTab || values[kAnalyze] > 0.5f || wasRecording) editorIdle();
         repaint();
     }
 
     // ── desenho ──
     void onNanoDisplay() override
     {
+        if (editorTab) { drawEditor(); return; }
         const float W = float(getWidth()), H = float(getHeight());
         sc = std::min(W / BW, H / BH);
         ox = (W - BW * sc) * 0.5f;
@@ -112,12 +128,9 @@ protected:
 
         drawHeader();
         drawSections();
-        if (editorTab) drawEditorSoon();
-        else {
-            drawKeyPanel(20, 162, 250, 400);
-            drawCenter(286, 162, 348, 400);
-            drawControls(650, 162, 210, 400);
-        }
+        drawKeyPanel(20, 162, 250, 400);
+        drawCenter(286, 162, 348, 400);
+        drawControls(650, 162, 210, 400);
         drawFooter();
         if (presetOpen) drawPresetMenu();
         if (toastTimer > 0) drawToast();
@@ -127,6 +140,7 @@ protected:
     // ── mouse ──
     bool onMouse(const MouseEvent& ev) override
     {
+        if (editorTab) return editorMouse(ev);
         const float x = float((ev.pos.getX() - ox) / sc), y = float((ev.pos.getY() - oy) / sc);
         if (!ev.press) {
             if (dragParam >= 0) { editParameter(uint32_t(dragParam), false); dragParam = -1; }
@@ -145,6 +159,7 @@ protected:
 
     bool onMotion(const MotionEvent& ev) override
     {
+        if (editorTab) return editorMotion(ev);
         if (dragParam < 0) return false;
         const float y = float((ev.pos.getY() - oy) / sc);
         setParam(uint32_t(dragParam), std::max(0.f, std::min(100.f, dragStartValue + (dragStartY - y) * 0.6f)));
@@ -152,8 +167,14 @@ protected:
         return true;
     }
 
+    bool onKeyboard(const KeyboardEvent& ev) override
+    {
+        return editorTab ? editorKey(ev) : false;
+    }
+
     bool onScroll(const ScrollEvent& ev) override
     {
+        if (editorTab) return editorScroll(ev);
         const float x = float((ev.pos.getX() - ox) / sc), y = float((ev.pos.getY() - oy) / sc);
         for (const Hit& h : hits)
             if ((h.id == hKnobAmount || h.id == hKnobNat) && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
@@ -171,8 +192,8 @@ private:
     {
         Section& cur = secs[size_t(sel)];
         switch (h.id) {
-        case hTabAuto: editorTab = false; break;
-        case hTabEditor: editorTab = true; break;
+        case hTabAuto: editorTab = false; setParam(kEditorMode, 0.f, true); break;
+        case hTabEditor: editorTab = true; setParam(kEditorMode, 1.f, true); break;
         case hPreset: presetOpen = !presetOpen; break;
         case hPresetItem: {
             static const float p[4][3] = {{80, 65, 1}, {50, 85, 1}, {100, 35, 1}, {100, 0, 0}};
@@ -299,9 +320,9 @@ private:
 
     void button(float x, float y, float w, float h, const std::string& s, bool on, HitId id, int data = 0, float fs = 12.f)
     {
-        if (on) box(x, y, w, h, 8, cTeal, 0, 0.16f);
+        if (on) box(x, y, w, h, 8, cAccent, 0, 0.16f);
         else box(x, y, w, h, 8, cDark);
-        beginPath(); roundedRect(x + .5f, y + .5f, w - 1, h - 1, 8); strokeColor(hex(on ? cTeal : cLine)); strokeWidth(1); stroke();
+        beginPath(); roundedRect(x + .5f, y + .5f, w - 1, h - 1, 8); strokeColor(hex(on ? cAccent : cLine)); strokeWidth(1); stroke();
         txt(x + w / 2, y + h / 2, s, fs, on ? cText : cMuted, true, ALIGN_CENTER);
         addHit(x, y, w, h, id, data);
     }
@@ -311,7 +332,7 @@ private:
         box(0, 0, BW, 68, 0, cPanel);
         beginPath(); moveTo(0, 67.5f); lineTo(BW, 67.5f); strokeColor(hex(cLine)); stroke();
         // logo
-        box(20, 21, 26, 26, 7, cTeal);
+        box(20, 21, 26, 26, 7, cAccent);
         beginPath(); moveTo(27, 27); lineTo(27, 41); moveTo(39, 27); lineTo(39, 41); moveTo(27, 34); lineTo(39, 34);
         strokeColor(hex(cBg)); strokeWidth(2.6f); lineCap(ROUND); stroke();
         txt(54, 34, "H-Tune", 20, cText, true);
@@ -333,7 +354,7 @@ private:
         const bool orig = values[kListenOriginal] > 0.5f;
         box(800, 14, 40, 40, 10, cDark, cLine);
         beginPath(); arc(820, 35, 7, -1.05f, 4.19f, CW); moveTo(820, 25); lineTo(820, 33);
-        strokeColor(hex(orig ? cDim : cTeal)); strokeWidth(1.8f); lineCap(ROUND); stroke();
+        strokeColor(hex(orig ? cDim : cAccent)); strokeWidth(1.8f); lineCap(ROUND); stroke();
         addHit(800, 14, 40, 40, hPower);
     }
 
@@ -364,8 +385,8 @@ private:
         for (int i = 0; i < n; ++i) {
             const float w = avail * span[size_t(i)] / tot;
             const bool on = i == sel;
-            if (on) box(x, 118, w, 36, 8, cTeal, 0, 0.16f); else box(x, 118, w, 36, 8, cPanel);
-            beginPath(); roundedRect(x + .5f, 118.5f, w - 1, 35, 8); strokeColor(hex(on ? cTeal : cLine)); strokeWidth(1); stroke();
+            if (on) box(x, 118, w, 36, 8, cAccent, 0, 0.16f); else box(x, 118, w, 36, 8, cPanel);
+            beginPath(); roundedRect(x + .5f, 118.5f, w - 1, 35, 8); strokeColor(hex(on ? cAccent : cLine)); strokeWidth(1); stroke();
             scissor(x, 118, w - 4, 36);
             const std::string bars = i + 1 < n ? "c. " + std::to_string(secs[size_t(i)].bar) + "–" + std::to_string(secs[size_t(i + 1)].bar - 1)
                                                : "c. " + std::to_string(secs[size_t(i)].bar) + " em diante";
@@ -425,10 +446,10 @@ private:
         };
         if (voiced) {
             const bool off = std::fabs(det - std::round(det)) > 0.05f;
-            txt(x + 20, y + 72, noteName(det), 46, off ? cAmber : cTeal, true);
-            txt(x + 20, y + 110, centsText(det), 13, off ? cAmber : cTeal);
-            txt(x + w - 20, y + 72, noteName(res), 46, cTeal, true, ALIGN_RIGHT);
-            txt(x + w - 20, y + 110, centsText(res), 13, cTeal, false, ALIGN_RIGHT);
+            txt(x + 20, y + 72, noteName(det), 46, off ? cAmber : cAccent, true);
+            txt(x + 20, y + 110, centsText(det), 13, off ? cAmber : cAccent);
+            txt(x + w - 20, y + 72, noteName(res), 46, cAccent, true, ALIGN_RIGHT);
+            txt(x + w - 20, y + 110, centsText(res), 13, cAccent, false, ALIGN_RIGHT);
             beginPath(); moveTo(x + w / 2 - 22, y + 72); lineTo(x + w / 2 + 18, y + 72); moveTo(x + w / 2 + 11, y + 65); lineTo(x + w / 2 + 18, y + 72); lineTo(x + w / 2 + 11, y + 79);
             strokeColor(hex(0x5B6270)); strokeWidth(2); lineCap(ROUND); stroke();
         } else {
@@ -437,8 +458,8 @@ private:
         // medidor de cents
         const float my = y + 128, mx = x + 20, mw = w - 40;
         box(mx, my, mw, 28, 8, 0x22262E);
-        box(mx + mw * 0.44f, my, mw * 0.12f, 28, 0, cTeal, 0, 0.14f);
-        beginPath(); moveTo(mx + mw / 2, my + 4); lineTo(mx + mw / 2, my + 24); strokeColor(hex(cTeal, 0.5f)); strokeWidth(2); stroke();
+        box(mx + mw * 0.44f, my, mw * 0.12f, 28, 0, cAccent, 0, 0.14f);
+        beginPath(); moveTo(mx + mw / 2, my + 4); lineTo(mx + mw / 2, my + 24); strokeColor(hex(cAccent, 0.5f)); strokeWidth(2); stroke();
         if (voiced) {
             auto mark = [&](float m, uint32_t c) {
                 const float cents = std::max(-50.f, std::min(50.f, (m - std::round(m)) * 100));
@@ -446,7 +467,7 @@ private:
                 box(px - 2, my - 4, 4, 36, 2, c);
             };
             mark(det, cAmber);
-            mark(res, cTeal);
+            mark(res, cAccent);
         }
         txt(mx, my + 40, "−50¢ baixo", 10.5f, cDim);
         txt(mx + mw / 2, my + 40, "afinado", 10.5f, cDim, false, ALIGN_CENTER);
@@ -468,7 +489,7 @@ private:
         for (int k = 0; k < 12; ++k) {
             const float kx = x + 20 + float(k) * (kw + 4), ky = y + 308;
             const bool on = (m >> k) & 1;
-            box(kx, ky, kw, 52, 6, k == hot ? cTeal : on ? cWhiteKey : cLine);
+            box(kx, ky, kw, 52, 6, k == hot ? cAccent : on ? cWhiteKey : cLine);
             if (on || k == hot) {
                 std::string nm = kKeyNames[k];
                 if (nm.size() > 4) nm = nm.substr(0, nm.size()); // nomes com ♯/♭ cabem pequenos
@@ -497,7 +518,7 @@ private:
             }
             strokeColor(hex(c)); strokeWidth(wdt); lineCap(ROUND); lineJoin(ROUND); stroke();
         };
-        plot(true, cTeal, 3.f);    // como sai (verde)
+        plot(true, cAccent, 3.f);    // como sai (verde)
         plot(false, cAmber, 1.6f); // como foi cantado (laranja), por cima
     }
 
@@ -519,27 +540,19 @@ private:
     {
         box(x, y, w, 44, 12, cPanel, cLine);
         txt(x + 14, y + 22, name, 13, cText);
-        box(x + w - 54, y + 11, 40, 22, 11, on ? cTeal : 0x3A3F4C);
+        box(x + w - 54, y + 11, 40, 22, 11, on ? cAccent : 0x3A3F4C);
         beginPath(); circle(on ? x + w - 25 : x + w - 43, y + 22, 8); fillColor(hex(on ? cBg : cMuted)); fill();
         addHit(x, y, w, 44, id);
     }
 
     void drawControls(float x, float y, float w, float)
     {
-        knob(x, y, w, "Correção", "Quanto puxa para a nota certa", values[kAmount], cTeal, hKnobAmount);
+        knob(x, y, w, "Correção", "Quanto puxa para a nota certa", values[kAmount], cAccent, hKnobAmount);
         knob(x, y + 104, w, "Naturalidade", "Mantém os deslizes entre as notas", values[kNaturalness], cAmber, hKnobNat);
         toggle(x, y + 208, w, "Manter vibrato", values[kKeepVibrato] > 0.5f, hToggleVib);
         toggle(x, y + 264, w, "Ouvir o original", values[kListenOriginal] > 0.5f, hToggleOrig);
         fontFaceId(fReg); fontSize(11); fillColor(hex(cDim)); textAlign(ALIGN_LEFT | ALIGN_TOP);
         textBox(x + 4, y + 322, w - 8, "Arraste os botões para cima ou para baixo, ou use a roda do mouse. \"Ouvir o original\" compara sem correção.", nullptr);
-    }
-
-    void drawEditorSoon()
-    {
-        box(20, 162, 840, 400, 14, cPanel, cLine);
-        txt(440, 330, "Editor de notas", 24, cText, true, ALIGN_CENTER);
-        txt(440, 366, "Chega na próxima versão: notas em blocos para arrastar, volume por nota e tons por trecho.", 13, cMuted, false, ALIGN_CENTER);
-        txt(440, 392, "Por enquanto, use o modo Automático.", 13, cMuted, false, ALIGN_CENTER);
     }
 
     void drawFooter()
@@ -557,7 +570,7 @@ private:
         box(622, 56, 238, 4 * 46 + 8, 10, 0x0E1014, cLine);
         for (int i = 0; i < 4; ++i) {
             const float y = 60 + float(i) * 46;
-            if (i == presetIndex) box(626, y, 230, 42, 8, cTeal, 0, 0.14f);
+            if (i == presetIndex) box(626, y, 230, 42, 8, cAccent, 0, 0.14f);
             txt(638, y + 15, names[i], 13, cText, true);
             txt(638, y + 31, hints[i], 11, cMuted);
             addHit(626, y, 230, 42, hPresetItem, i);
@@ -568,9 +581,11 @@ private:
     {
         fontFaceId(fReg); fontSize(12.5f);
         const float w = std::min(700.f, float(toastText.size()) * 6.4f + 40);
-        box(440 - w / 2, 520, w, 36, 10, 0x0E1014, cTeal);
+        box(440 - w / 2, 520, w, 36, 10, 0x0E1014, cAccent);
         txt(440, 538, toastText, 12.5f, cText, false, ALIGN_CENTER);
     }
+
+#include "HTuneEditorUI.inc"
 
     struct HistPoint { float det, res; };
 

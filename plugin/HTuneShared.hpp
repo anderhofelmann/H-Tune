@@ -18,6 +18,8 @@ enum Param {
     kKeepVibrato,       // Manter vibrato
     kListenOriginal,    // Ouvir o original (comparar)
     kHistSection,       // trecho cujo histograma a tela quer ver (oculto)
+    kAnalyze,           // gravar a análise da voz (editor)
+    kEditorMode,        // 0 = Automático, 1 = Editor de notas
     kOutDetected,       // nota cantada (MIDI, 0 = nenhuma)
     kOutTarget,         // nota de destino (MIDI)
     kOutResult,         // altura que sai depois da correção (MIDI)
@@ -27,6 +29,8 @@ enum Param {
     kOutHist0,          // 12 valores: notas cantadas no trecho pedido
     kParamCount = kOutHist0 + 12
 };
+
+static constexpr int kMaxNotes = 8000;
 
 static const char* const kKeyNames[12] = {"Dó", "Dó♯", "Ré", "Mi♭", "Mi", "Fá", "Fá♯", "Sol", "Lá♭", "Lá", "Si♭", "Si"};
 static const char* const kScaleNames[kScaleCount] = {"Maior", "Menor", "Pentatônica", "Cromática"};

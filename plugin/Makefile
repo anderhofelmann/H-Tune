@@ -16,7 +16,7 @@ BUILD_CXX_FLAGS += -std=gnu++17
 # bibliotecas do C++ embutidas: roda em Ubuntus antigos e novos
 LINK_FLAGS += -static-libstdc++ -static-libgcc
 
-TARGETS = lv2_sep vst3 clap
+TARGETS = lv2 vst3 clap
 ifeq ($(HAVE_JACK),true)
 TARGETS += jack
 endif

@@ -23,6 +23,8 @@
 #define DISTRHO_PLUGIN_WANT_PROGRAMS 1
 #define DISTRHO_PLUGIN_WANT_FULL_STATE 1
 #define DISTRHO_PLUGIN_WANT_TIMEPOS 1
+// a tela lê a análise da voz (milhares de pontos) direto da memória do plugin
+#define DISTRHO_PLUGIN_WANT_DIRECT_ACCESS 1
 #define DISTRHO_PLUGIN_LV2_CATEGORY "lv2:PitchPlugin"
 #define DISTRHO_PLUGIN_VST3_CATEGORIES "Fx|Pitch Shift|Mono"
 #define DISTRHO_PLUGIN_CLAP_FEATURES "audio-effect", "pitch-correction", "mono"
