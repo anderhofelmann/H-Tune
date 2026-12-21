@@ -46,7 +46,7 @@ jobs:
 
       - name: Conferir compatibilidade (versão mínima da glibc)
         run: |
-          objdump -T bin/h-tune.lv2/h-tune_dsp.so bin/h-tune.lv2/h-tune_ui.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          objdump -T bin/h-tune.lv2/*.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
 
       - name: Empacotar
         id: pacote
