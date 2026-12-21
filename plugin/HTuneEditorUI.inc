@@ -14,8 +14,12 @@
     uint32_t seenVersion = 0xffffffffu;
     int seenCount = -1, segTimer = 0;
     bool wasRecording = false, confirmReanalyze = false, followPlayhead = true;
-    int etool = 0;                       // 0 = selecionar, 1 = dividir
-    enum { dNone, dNote, dVolume, dOverview, dCenter, dOsc, dInsTune, dInsVib, dInsGain, dPan };
+    int etool = 0;                       // 0 = selecionar, 1 = dividir, 2 = tempo
+    bool quantOpen = false;
+    int qGrid = 1;                       // 0 = semínima, 1 = colcheia, 2 = semicolcheia
+    float qStrength = 1.f;
+    int hoverNote = -1;
+    enum { dNone, dNote, dVolume, dOverview, dCenter, dOsc, dInsTune, dInsVib, dInsGain, dPan, dTime, dQuant, dInsFormant };
     int edrag = dNone, dragNote = -1;
     float dragX0 = 0, dragY0 = 0, dragV0 = 0;
     int64_t dragT0 = 0;
@@ -26,7 +30,8 @@
     float pitchHi = 72, rowH = 20;
     int nRows = 13;
     struct Slider { float x, y, w; };
-    Slider slCenter{}, slOsc{}, slTune{}, slVib{}, slGain{};
+    float quantX = 0;
+    Slider slCenter{}, slOsc{}, slTune{}, slVib{}, slGain{}, slQuant{}, slFormant{};
 
     HTunePlugin* plug() { return static_cast<HTunePlugin*>(getPluginInstancePointer()); }
     double sampleRate() { HTunePlugin* p = plug(); return p ? p->getAnalysis().sampleRate.load() : 48000.0; }
@@ -35,6 +40,9 @@
     float tToX(int64_t t) const { return rollX + float(double(t - viewStart) / viewLen) * rollW; }
     int64_t xToT(float x) const { return viewStart + int64_t(double(x - rollX) / rollW * viewLen); }
     float mToY(float m) const { return rollY + (pitchHi - m + 0.5f) * rowH; }
+    int64_t shiftOf(const EditNote& e) { return int64_t(double(e.timeShift) * sampleRate()); }
+    int64_t dStart(const EditNote& e) { return e.start + shiftOf(e); }
+    int64_t dEnd(const EditNote& e) { return e.end + shiftOf(e); }
 
     uint16_t maskAtTime(int64_t t)
     {
@@ -152,12 +160,13 @@
         drawEditorToolbar();
 
         const bool wide = Lw >= 1350;
-        const float top = 128, side = wide ? 260 : 0, insW = wide ? 300 : 0, bottomIns = wide ? 0 : 74;
+        const float top = 128, side = wide ? 260 : 0, insW = wide ? 300 : 0, bottomIns = wide ? 0 : 112;
         const float cx = 20 + side, cw = Lw - 40 - side - insW - (wide ? 16 : 0);
         if (wide) { drawSidePanel(20, top, 244, Lh - top - 20); }
         drawRollArea(cx, top, cw, Lh - top - 20 - bottomIns);
         if (wide) drawInspectorTall(Lw - 20 - insW, top, insW, Lh - top - 20);
-        else drawInspectorBar(20, Lh - 20 - 62, Lw - 40, 62);
+        else drawInspectorBar(20, Lh - 20 - 100, Lw - 40, 100);
+        if (quantOpen) drawQuantPopover();
         if (confirmReanalyze) drawConfirm();
         if (toastTimer > 0) {
             fontFaceId(fReg); fontSize(12.5f);
@@ -196,34 +205,44 @@
         float x = 20;
         const float y = 72;
         // analisar
-        const float aw = 150;
+        const float aw = 140;
         if (rec) box(x, y, aw, 40, 10, 0xE5484D, 0, 0.9f); else box(x, y, aw, 40, 10, cAccent);
         beginPath(); circle(x + 20, y + 20, 6); fillColor(hex(rec ? cText : cBg)); fill();
         txt(x + 34, y + 20, rec ? "Parar análise" : "Analisar a voz", 13, rec ? cText : cBg, true);
         addHit(x, y, aw, 40, eAnalyze);
         x += aw + 12;
         // afinar tudo
-        const float gw = 440;
+        const float gw = 380;
         box(x, y, gw, 40, 10, cDark, cLine);
         txt(x + 14, y + 20, "Afinar tudo", 13, cText, true);
-        txt(x + 104, y + 20, "Centro", 11.5f, cMuted);
-        slCenter = Slider{x + 150, y + 20, 90};
+        txt(x + 102, y + 20, "Centro", 11.5f, cMuted);
+        slCenter = Slider{x + 146, y + 20, 70};
         sliderDraw(slCenter, gCenter, cAccent);
-        addHit(x + 142, y + 6, 106, 28, eCenter);
-        txt(x + 266, y + 20, "Oscilação", 11.5f, cMuted);
-        slOsc = Slider{x + 330, y + 20, 90};
+        addHit(x + 138, y + 6, 86, 28, eCenter);
+        txt(x + 238, y + 20, "Oscilação", 11.5f, cMuted);
+        slOsc = Slider{x + 298, y + 20, 70};
         sliderDraw(slOsc, gOsc, cAmber);
-        addHit(x + 322, y + 6, 106, 28, eOsc);
+        addHit(x + 290, y + 6, 86, 28, eOsc);
         x += gw + 12;
         // ferramentas
-        box(x, y, 222, 40, 10, cDark, cLine);
-        box(x + 3, y + 3, 104, 34, 8, etool == 0 ? 0x2A2F3A : cDark); txt(x + 55, y + 20, "Selecionar", 12.5f, etool == 0 ? cText : cMuted, true, ALIGN_CENTER);
-        addHit(x + 3, y + 3, 104, 34, eToolSel);
-        box(x + 111, y + 3, 108, 34, 8, etool == 1 ? 0x2A2F3A : cDark); txt(x + 165, y + 20, "Dividir nota", 12.5f, etool == 1 ? cText : cMuted, true, ALIGN_CENTER);
-        addHit(x + 111, y + 3, 108, 34, eToolSplit);
-        x += 234;
+        static const char* tools[3] = {"Selecionar", "Dividir", "Tempo"};
+        box(x, y, 258, 40, 10, cDark, cLine);
+        for (int k = 0; k < 3; ++k) {
+            const float bx = x + 3 + float(k) * 84;
+            box(bx, y + 3, 82, 34, 8, etool == k ? 0x2A2F3A : cDark);
+            txt(bx + 41, y + 20, tools[k], 12.5f, etool == k ? cText : cMuted, true, ALIGN_CENTER);
+            addHit(bx, y + 3, 82, 34, k == 0 ? eToolSel : k == 1 ? eToolSplit : eToolTime);
+        }
+        x += 270;
+        // quantizar
+        box(x, y, 110, 40, 10, quantOpen ? 0x2A2F3A : cDark, cLine);
+        txt(x + 50, y + 20, "Quantizar", 12.5f, cText, true, ALIGN_CENTER);
+        beginPath(); moveTo(x + 94, y + 18); lineTo(x + 98, y + 22); lineTo(x + 102, y + 18); strokeColor(hex(cMuted)); strokeWidth(1.5f); stroke();
+        addHit(x, y, 110, 40, eQuant);
+        quantX = x;
+        x += 122;
         // zoom
-        if (x + 200 < Lw - 20) {
+        if (x + 196 < Lw - 20) {
             box(x, y, 196, 40, 10, cDark, cLine);
             txt(x + 20, y + 20, "−", 17, cText, false, ALIGN_CENTER); addHit(x + 4, y + 4, 32, 32, eZoomOut);
             const double sr = sampleRate();
@@ -232,6 +251,26 @@
             box(x + 122, y + 5, 70, 30, 7, 0x2A2F3A); txt(x + 157, y + 20, "Ajustar", 12, cText, true, ALIGN_CENTER);
             addHit(x + 122, y + 5, 70, 30, eFit);
         }
+    }
+
+    void drawQuantPopover()
+    {
+        const float w = 300, h = 176, y = 116;
+        const float x = std::max(20.f, std::min(quantX, Lw - 20.f - w));
+        box(x, y, w, h, 12, 0x0E1014, cLine);
+        txt(x + 16, y + 22, "Quantizar: colocar as notas no tempo", 13, cText, true);
+        txt(x + 16, y + 46, "Grade", 11.5f, cMuted);
+        static const char* gn[3] = {"Semínima", "Colcheia", "Semicolch."};
+        for (int k = 0; k < 3; ++k) button(x + 16 + float(k) * 92, y + 56, 86, 28, gn[k], qGrid == k, eQuantGrid, k, 11.5f);
+        txt(x + 16, y + 104, "Força", 11.5f, cMuted);
+        txt(x + w - 16, y + 104, std::to_string(int(std::lround(qStrength * 100))) + "%", 11.5f, cText, true, ALIGN_RIGHT);
+        slQuant = Slider{x + 70, y + 104, w - 130};
+        sliderDraw(slQuant, qStrength, cAccent);
+        addHit(x + 62, y + 92, w - 114, 24, eQuantStrength);
+        box(x + 16, y + 128, 128, 32, 9, cAccent); txt(x + 80, y + 144, "Aplicar", 12.5f, cBg, true, ALIGN_CENTER);
+        addHit(x + 16, y + 128, 128, 32, eQuantApply);
+        box(x + 152, y + 128, 132, 32, 9, cDark, cLine); txt(x + 218, y + 144, "Zerar tempos", 12.5f, cText, true, ALIGN_CENTER);
+        addHit(x + 152, y + 128, 132, 32, eQuantReset);
     }
 
     void drawSidePanel(float x, float y, float w, float h)
@@ -251,10 +290,10 @@
         txt(x + 14, yy + 8, "Clique para ir ao trecho.", 11, cDim);
         float ay = y + h * 0.58f;
         label(x + 14, ay, "ATALHOS");
-        static const char* sk[][2] = {{"Subir/descer meio tom", "↑ ↓"}, {"Ajuste fino (5 cents)", "Ctrl + ↑ ↓"}, {"Volume da nota", "Shift + ↑ ↓"},
+        static const char* sk[9][2] = {{"Subir/descer meio tom", "↑ ↓"}, {"Ajuste fino (5 cents)", "Ctrl + ↑ ↓"}, {"Volume da nota", "Shift + ↑ ↓"},
                                       {"Nota anterior/próxima", "← →"}, {"Afinar a nota", "A"}, {"Desfazer", "Ctrl + Z"},
-                                      {"Zoom", "Ctrl + roda"}, {"Rolar a música", "roda do mouse"}};
-        for (int i = 0; i < 8; ++i) {
+                                      {"Zoom", "Ctrl + roda"}, {"Rolar a música", "roda do mouse"}, {"Mover no tempo", "Alt + ← →"}};
+        for (int i = 0; i < 9; ++i) {
             ay += 24;
             txt(x + 14, ay, sk[i][0], 11.5f, 0xC3C9D4);
             txt(x + w - 14, ay, sk[i][1], 11, cText, true, ALIGN_RIGHT);
@@ -373,14 +412,27 @@
             txt(bx + 3, rulerY + 8, b == firstBar ? "Compasso " + std::to_string(b) : std::to_string(b), 11, cDim);
         }
 
+        // marcador do cursor de reprodução na régua
+        {
+            const float px = tToX(p->getPlayhead());
+            if (px >= rollX && px <= rollX + rollW) {
+                beginPath(); moveTo(px - 6, rulerY - 2); lineTo(px + 6, rulerY - 2); lineTo(px, rulerY + 8); closePath();
+                fillColor(hex(cAccent)); fill();
+            }
+        }
         scissor(rollX, rollY, rollW, rollH);
         // blocos das notas
         float maxLv = 1e-6f;
         for (const EditNote& e : enotes) maxLv = std::max(maxLv, e.level);
         for (size_t i = 0; i < enotes.size(); ++i) {
             const EditNote& e = enotes[i];
-            const float x0 = tToX(e.start), x1 = tToX(e.end);
+            const float x0 = tToX(dStart(e)), x1 = tToX(dEnd(e));
             if (x1 < rollX || x0 > rollX + rollW) continue;
+            if (e.timeShift != 0.f) { // onde a nota estava no tempo
+                const float ox0 = tToX(e.start), ox1 = tToX(e.end), cy0 = mToY(e.target);
+                beginPath(); roundedRect(ox0 + 1, cy0 - rowH * 0.3f, std::max(3.f, ox1 - ox0 - 2), rowH * 0.6f, rowH * 0.3f);
+                strokeColor(hex(cDim, 0.7f)); strokeWidth(1); stroke();
+            }
             const float lv = std::sqrt(e.level / maxLv) * std::pow(10.f, e.gainDb / 40.f);
             const float th = std::max(6.f, std::min(rowH * 0.95f, rowH * (0.35f + 0.6f * lv)));
             const float cy = mToY(e.target);
@@ -391,9 +443,12 @@
                 const float oy = mToY(e.center);
                 for (float dx = x0; dx < x1; dx += 8) { beginPath(); moveTo(dx, oy); lineTo(std::min(dx + 4, x1), oy); strokeColor(hex(cAmber, 0.6f)); strokeWidth(1.2f); stroke(); }
             }
-            box(x0 + 1, cy - th / 2, std::max(3.f, x1 - x0 - 2), th, th / 2, col, 0, kept ? 0.10f : 0.24f);
+            box(x0 + 1, cy - th / 2, std::max(3.f, x1 - x0 - 2), th, th / 2, col, 0, kept ? 0.10f : int(i) == hoverNote ? 0.38f : 0.24f);
             beginPath(); roundedRect(x0 + 1, cy - th / 2, std::max(3.f, x1 - x0 - 2), th, th / 2);
-            strokeColor(hex(int(i) == esel ? cText : col)); strokeWidth(int(i) == esel ? 2.f : 1.4f); stroke();
+            strokeColor(hex(int(i) == esel ? cText : col)); strokeWidth(int(i) == esel ? 2.f : int(i) == hoverNote ? 1.8f : 1.4f); stroke();
+            if (e.formant != 0.f && x1 - x0 > 30) { // marca de timbre alterado
+                txt(x1 - 6, cy - th / 2 - 7, e.formant > 0 ? "claro" : "escuro", 9.5f, cMuted, false, ALIGN_RIGHT);
+            }
         }
         // linha da voz: cantada (cinza) e como vai sair (branca)
         if (n) {
@@ -409,11 +464,12 @@
                     if (f.midi <= 0 || (lastT >= 0 && f.t - lastT > int64_t(sr * 0.03))) { pen = false; lastT = f.t; if (f.midi <= 0) continue; }
                     lastT = f.t;
                     float m = f.midi;
+                    int64_t ft = f.t;
                     if (pass == 1) {
                         const int k = findNote(enotes.data(), int(enotes.size()), f.t);
-                        if (k >= 0) { const EditNote& e = enotes[size_t(k)]; m += (e.target - e.center) + (1.f - e.vibrato) * std::max(-1.5f, std::min(1.5f, e.center - f.midi)); }
+                        if (k >= 0) { const EditNote& e = enotes[size_t(k)]; m += (e.target - e.center) + (1.f - e.vibrato) * std::max(-1.5f, std::min(1.5f, e.center - f.midi)); ft += shiftOf(e); }
                     }
-                    const float px = tToX(f.t);
+                    const float px = tToX(ft);
                     if (pen && px - lastX < 0.5f && samplesPerPx > 40) continue;
                     lastX = px;
                     if (!pen) { moveTo(px, mToY(m)); pen = true; } else lineTo(px, mToY(m));
@@ -438,7 +494,7 @@
         scissor(rollX, volY, rollW, volH);
         for (size_t i = 0; i < enotes.size(); ++i) {
             const EditNote& e = enotes[i];
-            const float x0 = tToX(e.start), x1 = tToX(e.end);
+            const float x0 = tToX(dStart(e)), x1 = tToX(dEnd(e));
             if (x1 < rollX || x0 > rollX + rollW) continue;
             const float hgt = std::max(3.f, std::min(volH - 6, (volH * 0.5f) * std::pow(10.f, e.gainDb / 20.f)));
             const bool off = !(e.flags & kNoteKept) && std::fabs(e.target - std::round(e.target)) > 0.1f;
@@ -494,16 +550,26 @@
         const float tune = noteTune01(e);
         row("Afinação", std::to_string(int(std::lround(tune * 100))) + "%");
         slTune = Slider{x + 18, yy + 30, w - 36}; sliderDraw(slTune, tune, cAccent); addHit(x + 10, yy + 18, w - 20, 24, eInsTune);
-        yy += 64;
+        yy += 56;
         row("Vibrato (oscilação)", e.vibrato >= 0.995f ? "Manter" : std::to_string(int(std::lround(e.vibrato * 100))) + "%");
         slVib = Slider{x + 18, yy + 30, w - 36}; sliderDraw(slVib, e.vibrato, cAmber); addHit(x + 10, yy + 18, w - 20, 24, eInsVib);
-        yy += 64;
+        yy += 56;
         char gb[24]; std::snprintf(gb, sizeof gb, "%+.1f dB", e.gainDb);
         row("Volume", gb);
         box(x + 18, yy + 20, 24, 24, 6, cDark, cLine); txt(x + 30, yy + 32, "−", 14, cText, false, ALIGN_CENTER); addHit(x + 18, yy + 20, 24, 24, eInsGainMinus);
         slGain = Slider{x + 52, yy + 32, w - 104}; sliderDraw(slGain, (e.gainDb + 24.f) / 36.f, cAccent); addHit(x + 46, yy + 20, w - 92, 24, eInsGain);
         box(x + w - 42, yy + 20, 24, 24, 6, cDark, cLine); txt(x + w - 30, yy + 32, "+", 14, cText, false, ALIGN_CENTER); addHit(x + w - 42, yy + 20, 24, 24, eInsGainPlus);
-        yy += 64;
+        yy += 56;
+        char fbuf[32]; std::snprintf(fbuf, sizeof fbuf, e.formant == 0.f ? "natural" : "%+.1f", double(e.formant));
+        row("Timbre", fbuf);
+        slFormant = Slider{x + 18, yy + 30, w - 36}; sliderDraw(slFormant, (e.formant + 6.f) / 12.f, cAccent); addHit(x + 10, yy + 18, w - 20, 24, eInsFormant);
+        yy += 56;
+        char tbuf[32]; std::snprintf(tbuf, sizeof tbuf, e.timeShift == 0.f ? "no lugar" : "%+.0f ms", double(e.timeShift) * 1000.0);
+        row("Tempo", tbuf);
+        box(x + 18, yy + 20, 60, 26, 7, cDark, cLine); txt(x + 48, yy + 33, "− 10 ms", 11.5f, cText, false, ALIGN_CENTER); addHit(x + 18, yy + 20, 60, 26, eInsTimeMinus);
+        box(x + 84, yy + 20, 60, 26, 7, cDark, cLine); txt(x + 114, yy + 33, "+ 10 ms", 11.5f, cText, false, ALIGN_CENTER); addHit(x + 84, yy + 20, 60, 26, eInsTimePlus);
+        txt(x + 154, yy + 33, "ou a ferramenta Tempo", 10.5f, cDim);
+        yy += 56;
         row("Transição", "");
         static const char* tn[3] = {"Suave", "Média", "Rápida"};
         static const float tv[3] = {0.08f, 0.03f, 0.008f};
@@ -512,7 +578,7 @@
             const bool on = std::fabs(e.transition - tv[k]) < 0.004f;
             button(x + 18 + float(k) * (bw + 6), yy + 18, bw, 28, tn[k], on, eInsTrans, k);
         }
-        yy += 64;
+        yy += 56;
         const bool kept = e.flags & kNoteKept;
         beginPath(); moveTo(x + 18, yy - 10); lineTo(x + w - 18, yy - 10); strokeColor(hex(cLine)); strokeWidth(1); stroke();
         txt(x + 18, yy + 6, "Mantida (passagem)", 13, 0xC3C9D4);
@@ -530,41 +596,54 @@
     {
         box(x, y, w, h, 12, cPanel, cLine);
         if (esel < 0 || esel >= int(enotes.size())) {
-            txt(x + 18, y + h / 2, "Clique numa nota para ajustar · arraste para cima/baixo para mudar a nota · na faixa de volume, arraste para o volume", 12.5f, cMuted);
+            txt(x + 18, y + 30, "Clique numa nota para ajustar.", 13, cText, true);
+            txt(x + 18, y + 54, "Arraste para cima/baixo para mudar a nota · ferramenta Tempo: arraste para os lados · faixa de volume: arraste o bloco", 12, cMuted);
+            txt(x + 18, y + 76, "Atalhos: ↑↓ meio tom · Ctrl+↑↓ 5 cents · Shift+↑↓ volume · ← → nota vizinha · A afina a nota · Ctrl+Z desfaz", 11.5f, cDim);
             return;
         }
         const EditNote& e = enotes[size_t(esel)];
         label(x + 16, y + 18, "NOTA");
-        float tw = txt(x + 16, y + 42, noteName(e.center), 18, cText, true);
-        tw += txt(x + 21 + tw, y + 42, "→", 15, 0x5B6270);
-        txt(x + 28 + tw, y + 42, noteName(e.target), 18, cAccent, true);
+        float tw = txt(x + 16, y + 44, noteName(e.center), 19, cText, true);
+        tw += txt(x + 21 + tw, y + 44, "→", 15, 0x5B6270);
+        txt(x + 28 + tw, y + 44, noteName(e.target), 19, cAccent, true);
+        txt(x + 16, y + 70, "cantada " + centsStr(e.center - std::round(e.center)), 11, cDim);
         float cx = x + 170;
-        auto sep = [&]() { beginPath(); moveTo(cx - 10, y + 12); lineTo(cx - 10, y + h - 12); strokeColor(hex(cLine)); strokeWidth(1); stroke(); };
-        sep();
-        txt(cx, y + 20, "Afinação " + std::to_string(int(std::lround(noteTune01(e) * 100))) + "%", 11.5f, cMuted);
-        slTune = Slider{cx, y + 42, 110}; sliderDraw(slTune, noteTune01(e), cAccent); addHit(cx - 6, y + 30, 122, 24, eInsTune);
-        cx += 136; sep();
-        txt(cx, y + 20, std::string("Vibrato ") + (e.vibrato >= 0.995f ? "mantido" : std::to_string(int(std::lround(e.vibrato * 100))) + "%"), 11.5f, cMuted);
-        slVib = Slider{cx, y + 42, 110}; sliderDraw(slVib, e.vibrato, cAmber); addHit(cx - 6, y + 30, 122, 24, eInsVib);
-        cx += 136; sep();
+        auto sep = [&](float yy0, float yy1) { beginPath(); moveTo(cx - 10, yy0); lineTo(cx - 10, yy1); strokeColor(hex(cLine)); strokeWidth(1); stroke(); };
+        // linha 1: afinação, vibrato, timbre
+        const float r1 = y + 12, r2 = y + 56;
+        sep(r1, y + h - 12);
+        txt(cx, r1 + 8, "Afinação " + std::to_string(int(std::lround(noteTune01(e) * 100))) + "%", 11.5f, cMuted);
+        slTune = Slider{cx, r1 + 28, 120}; sliderDraw(slTune, noteTune01(e), cAccent); addHit(cx - 6, r1 + 16, 132, 24, eInsTune);
+        txt(cx + 150, r1 + 8, std::string("Vibrato ") + (e.vibrato >= 0.995f ? "mantido" : std::to_string(int(std::lround(e.vibrato * 100))) + "%"), 11.5f, cMuted);
+        slVib = Slider{cx + 150, r1 + 28, 120}; sliderDraw(slVib, e.vibrato, cAmber); addHit(cx + 144, r1 + 16, 132, 24, eInsVib);
+        char fbuf[32]; std::snprintf(fbuf, sizeof fbuf, e.formant == 0.f ? "Timbre natural" : "Timbre %+.1f", double(e.formant));
+        txt(cx + 300, r1 + 8, fbuf, 11.5f, cMuted);
+        slFormant = Slider{cx + 300, r1 + 28, 120}; sliderDraw(slFormant, (e.formant + 6.f) / 12.f, cAccent); addHit(cx + 294, r1 + 16, 132, 24, eInsFormant);
+        // linha 2: volume, tempo, transição, mantida
         char gb[24]; std::snprintf(gb, sizeof gb, "Volume %+.1f dB", e.gainDb);
-        txt(cx, y + 20, gb, 11.5f, cMuted);
-        box(cx, y + 30, 24, 24, 6, cDark, cLine); txt(cx + 12, y + 42, "−", 14, cText, false, ALIGN_CENTER); addHit(cx, y + 30, 24, 24, eInsGainMinus);
-        box(cx + 30, y + 30, 24, 24, 6, cDark, cLine); txt(cx + 42, y + 42, "+", 14, cText, false, ALIGN_CENTER); addHit(cx + 30, y + 30, 24, 24, eInsGainPlus);
-        cx += 110; sep();
-        txt(cx, y + 20, "Transição", 11.5f, cMuted);
+        txt(cx, r2 + 8, gb, 11.5f, cMuted);
+        box(cx, r2 + 18, 24, 24, 6, cDark, cLine); txt(cx + 12, r2 + 30, "−", 14, cText, false, ALIGN_CENTER); addHit(cx, r2 + 18, 24, 24, eInsGainMinus);
+        box(cx + 30, r2 + 18, 24, 24, 6, cDark, cLine); txt(cx + 42, r2 + 30, "+", 14, cText, false, ALIGN_CENTER); addHit(cx + 30, r2 + 18, 24, 24, eInsGainPlus);
+        char tb[32]; std::snprintf(tb, sizeof tb, e.timeShift == 0.f ? "Tempo: no lugar" : "Tempo %+.0f ms", double(e.timeShift) * 1000.0);
+        txt(cx + 150, r2 + 8, tb, 11.5f, cMuted);
+        box(cx + 150, r2 + 18, 56, 24, 6, cDark, cLine); txt(cx + 178, r2 + 30, "−10 ms", 11, cText, false, ALIGN_CENTER); addHit(cx + 150, r2 + 18, 56, 24, eInsTimeMinus);
+        box(cx + 212, r2 + 18, 56, 24, 6, cDark, cLine); txt(cx + 240, r2 + 30, "+10 ms", 11, cText, false, ALIGN_CENTER); addHit(cx + 212, r2 + 18, 56, 24, eInsTimePlus);
+        txt(cx + 300, r2 + 8, "Transição", 11.5f, cMuted);
         static const char* tn[3] = {"Suave", "Média", "Rápida"};
         static const float tv[3] = {0.08f, 0.03f, 0.008f};
-        for (int k = 0; k < 3; ++k) button(cx + float(k) * 58, y + 30, 54, 24, tn[k], std::fabs(e.transition - tv[k]) < 0.004f, eInsTrans, k, 11);
-        cx += 190; sep();
-        const bool kept = e.flags & kNoteKept;
-        txt(cx, y + 20, "Mantida", 11.5f, cMuted);
-        box(cx, y + 31, 40, 22, 11, kept ? cAccent : 0x3A3F4C);
-        beginPath(); circle(kept ? cx + 29 : cx + 11, y + 42, 8); fillColor(hex(kept ? cBg : cMuted)); fill();
-        addHit(cx - 4, y + 26, 50, 32, eInsKept);
-        if (x + w - 150 > cx + 60) {
-            box(x + w - 150, y + 14, 134, 34, 9, cDark, cLine); txt(x + w - 83, y + 31, "Voltar ao original", 12, cText, true, ALIGN_CENTER);
-            addHit(x + w - 150, y + 14, 134, 34, eInsReset);
+        for (int k = 0; k < 3; ++k) button(cx + 300 + float(k) * 50, r2 + 18, 46, 24, tn[k], std::fabs(e.transition - tv[k]) < 0.004f, eInsTrans, k, 10.5f);
+        float rx = cx + 470;
+        if (rx + 60 < x + w) {
+            sep(r1, y + h - 12);
+            const bool kept = e.flags & kNoteKept;
+            txt(rx, r1 + 8, "Mantida", 11.5f, cMuted);
+            box(rx, r1 + 19, 40, 22, 11, kept ? cAccent : 0x3A3F4C);
+            beginPath(); circle(kept ? rx + 29 : rx + 11, r1 + 30, 8); fillColor(hex(kept ? cBg : cMuted)); fill();
+            addHit(rx - 4, r1 + 14, 50, 32, eInsKept);
+        }
+        if (x + w - 150 > rx + 60) {
+            box(x + w - 150, r2 + 12, 134, 32, 9, cDark, cLine); txt(x + w - 83, r2 + 28, "Voltar ao original", 12, cText, true, ALIGN_CENTER);
+            addHit(x + w - 150, r2 + 12, 134, 32, eInsReset);
         }
     }
 
@@ -602,6 +681,14 @@
     void sliderSet(int which, float x)
     {
         auto v01 = [&](const Slider& s) { return std::max(0.f, std::min(1.f, (x - s.x) / s.w)); };
+        if (which == dQuant) { qStrength = std::round(v01(slQuant) * 20.f) / 20.f; return; }
+        if (which == dInsFormant) {
+            if (esel < 0 || esel >= int(enotes.size())) return;
+            float v = std::round((v01(slFormant) * 12.f - 6.f) * 2.f) / 2.f;
+            if (std::fabs(v) < 0.26f) v = 0.f;
+            enotes[size_t(esel)].formant = v;
+            return;
+        }
         if (which == dCenter || which == dOsc) {
             (which == dCenter ? gCenter : gOsc) = v01(which == dCenter ? slCenter : slOsc);
             applyGlobals();
@@ -624,7 +711,7 @@
         if (!ev.press) {
             if (edrag != dNone) {
                 if (edrag == dCenter || edrag == dOsc) { pushNotes(); }
-                else if (edrag == dNote || edrag == dVolume || edrag == dInsTune || edrag == dInsVib || edrag == dInsGain) { if (dragMoved) pushNotes(); }
+                else if (edrag == dNote || edrag == dVolume || edrag == dInsTune || edrag == dInsVib || edrag == dInsGain || edrag == dTime || edrag == dInsFormant) { if (dragMoved) pushNotes(); }
                 edrag = dNone; repaint();
             }
             return false;
@@ -634,6 +721,10 @@
         for (auto it = hits.rbegin(); it != hits.rend(); ++it)
             if (x >= it->x && x <= it->x + it->w && y >= it->y && y <= it->y + it->h) { h = &*it; break; }
         if (confirmReanalyze && (!h || (h->id != eConfirmYes && h->id != eConfirmNo))) return true;
+        if (quantOpen && (!h || (h->id != eQuant && h->id != eQuantGrid && h->id != eQuantApply && h->id != eQuantReset && h->id != eQuantStrength))) {
+            quantOpen = false; repaint();
+            if (!h) return true;
+        }
         if (!h) return false;
         HTunePlugin* p = plug();
         switch (h->id) {
@@ -651,6 +742,30 @@
             pushUndo();
             edrag = h->id == eCenter ? dCenter : dOsc; sliderSet(edrag, x); break;
         case eToolSel: etool = 0; break;
+        case eToolTime: etool = 2; toast("Tempo: arraste uma nota para os lados (até 150 ms). Para todas de uma vez, use Quantizar."); break;
+        case eQuant: quantOpen = !quantOpen; break;
+        case eQuantGrid: qGrid = h->data; break;
+        case eQuantStrength: edrag = dQuant; sliderSet(dQuant, x); break;
+        case eQuantApply:
+            if (p && !enotes.empty()) {
+                pushUndo();
+                static const double grids[3] = {1.0, 0.5, 0.25};
+                const int moved = quantizeNotes(enotes, p->getAnalysis(), grids[qGrid], qStrength);
+                pushNotes();
+                toast(std::to_string(moved) + " notas movidas para a grade." + (p->getAnalysis().tempoFromHost.load() ? "" : " (Sem andamento do Ardour: usando 120 bpm.)"));
+            }
+            quantOpen = false;
+            break;
+        case eQuantReset:
+            pushUndo();
+            for (EditNote& n : enotes) n.timeShift = 0.f;
+            pushNotes();
+            quantOpen = false;
+            toast("Todas as notas voltaram ao tempo cantado.");
+            break;
+        case eInsFormant: pushUndo(); edrag = dInsFormant; dragMoved = true; sliderSet(dInsFormant, x); break;
+        case eInsTimeMinus: changeNote(esel, [](EditNote& e) { e.timeShift = std::max(-0.15f, e.timeShift - 0.01f); }); break;
+        case eInsTimePlus: changeNote(esel, [](EditNote& e) { e.timeShift = std::min(0.15f, e.timeShift + 0.01f); }); break;
         case eToolSplit: etool = 1; toast("Dividir nota: clique numa nota no ponto onde quer cortar."); break;
         case eZoomIn: { const int64_t c = viewStart + int64_t(viewLen / 2); viewLen = std::max(sampleRate() * 1.0, viewLen / 1.5); viewStart = c - int64_t(viewLen / 2); followPlayhead = false; break; }
         case eZoomOut: { const int64_t c = viewStart + int64_t(viewLen / 2); viewLen = std::min(sampleRate() * 1200.0, viewLen * 1.5); viewStart = c - int64_t(viewLen / 2); break; }
@@ -670,7 +785,7 @@
             int hit = -1;
             for (size_t i = 0; i < enotes.size(); ++i) {
                 const EditNote& e = enotes[i];
-                if (t >= e.start && t < e.end && std::fabs(y - mToY(e.target)) <= std::max(8.f, rowH * 0.6f)) { hit = int(i); break; }
+                if (t >= dStart(e) && t < dEnd(e) && std::fabs(y - mToY(e.target)) <= std::max(8.f, rowH * 0.6f)) { hit = int(i); break; }
             }
             if (etool == 1 && hit >= 0 && p) {
                 pushUndo();
@@ -680,6 +795,7 @@
                 break;
             }
             esel = hit;
+            if (hit >= 0 && etool == 2) { pushUndo(); edrag = dTime; dragNote = hit; dragX0 = x; dragV0 = enotes[size_t(hit)].timeShift; dragMoved = false; break; }
             if (hit >= 0) { pushUndo(); edrag = dNote; dragNote = hit; dragY0 = y; dragV0 = enotes[size_t(hit)].target; dragMoved = false; }
             else { edrag = dPan; dragX0 = x; dragT0 = viewStart; followPlayhead = false; }
             break;
@@ -687,7 +803,7 @@
         case eVolLane: {
             const int64_t t = xToT(x);
             for (size_t i = 0; i < enotes.size(); ++i)
-                if (t >= enotes[i].start && t < enotes[i].end) { esel = int(i); pushUndo(); edrag = dVolume; dragY0 = y; dragV0 = enotes[i].gainDb; dragMoved = false; break; }
+                if (t >= dStart(enotes[i]) && t < dEnd(enotes[i])) { esel = int(i); pushUndo(); edrag = dVolume; dragY0 = y; dragV0 = enotes[i].gainDb; dragMoved = false; break; }
             break;
         }
         case eInsTune: case eInsVib: case eInsGain:
@@ -696,7 +812,7 @@
         case eInsGainPlus: changeNote(esel, [](EditNote& e) { e.gainDb = std::min(12.f, e.gainDb + 1.f); }); break;
         case eInsTrans: { static const float tv[3] = {0.08f, 0.03f, 0.008f}; const float v = tv[h->data]; changeNote(esel, [v](EditNote& e) { e.transition = v; }); break; }
         case eInsKept: changeNote(esel, [](EditNote& e) { e.flags ^= kNoteKept; if (e.flags & kNoteKept) { e.target = e.center; e.vibrato = 1.f; e.flags &= ~uint32_t(kNoteManual); } }); break;
-        case eInsReset: changeNote(esel, [](EditNote& e) { e.target = e.center; e.gainDb = 0; e.vibrato = 1; e.transition = 0.03f; e.flags = 0; }); break;
+        case eInsReset: changeNote(esel, [](EditNote& e) { e.target = e.center; e.gainDb = 0; e.vibrato = 1; e.transition = 0.03f; e.flags = 0; e.timeShift = 0; e.formant = 0; }); break;
         default: break;
         }
         repaint();
@@ -734,9 +850,28 @@
             viewStart = dragT0 + int64_t(double(x - dragX0) / ovW * double(s1 - s0));
             break;
         }
+        case dTime: {
+            if (dragNote < 0 || dragNote >= int(enotes.size())) break;
+            const double secs = double(x - dragX0) / rollW * viewLen / sampleRate();
+            if (std::fabs(x - dragX0) > 2) dragMoved = true;
+            EditNote& e = enotes[size_t(dragNote)];
+            e.timeShift = float(std::max(-0.15, std::min(0.15, std::round((double(dragV0) + secs) * 200.0) / 200.0))); // passos de 5 ms
+            break;
+        }
+        case dQuant: case dInsFormant: sliderSet(edrag, x); break;
         case dPan: viewStart = dragT0 - int64_t(double(x - dragX0) / rollW * viewLen); break;
         case dCenter: case dOsc: case dInsTune: case dInsVib: case dInsGain: sliderSet(edrag, x); break;
-        default: return false;
+        default: {
+            // destaque da nota sob o mouse
+            int hv = -1;
+            if (x >= rollX && x <= rollX + rollW && y >= rollY && y <= rollY + rollH) {
+                const int64_t t = xToT(x);
+                for (size_t i = 0; i < enotes.size(); ++i)
+                    if (t >= dStart(enotes[i]) && t < dEnd(enotes[i]) && std::fabs(y - mToY(enotes[i].target)) <= std::max(8.f, rowH * 0.6f)) { hv = int(i); break; }
+            }
+            if (hv != hoverNote) { hoverNote = hv; repaint(); }
+            return false;
+        }
         }
         repaint();
         return true;
@@ -769,9 +904,16 @@
             return true;
         }
         if (enotes.empty()) return false;
+        if ((ev.key == kKeyLeft || ev.key == kKeyRight) && (ev.mod & kModifierAlt) != 0 && esel >= 0) {
+            const float d = ev.key == kKeyRight ? 0.01f : -0.01f;
+            changeNote(esel, [d](EditNote& e) { e.timeShift = std::max(-0.15f, std::min(0.15f, e.timeShift + d)); });
+            repaint();
+            return true;
+        }
         if (ev.key == kKeyLeft || ev.key == kKeyRight) {
             esel = esel < 0 ? 0 : std::max(0, std::min(int(enotes.size()) - 1, esel + (ev.key == kKeyRight ? 1 : -1)));
             const EditNote& e = enotes[size_t(esel)];
+            (void)e;
             if (tToX(e.start) < rollX || tToX(e.end) > rollX + rollW) viewStart = e.start - int64_t(viewLen * 0.2);
             followPlayhead = false;
             repaint();

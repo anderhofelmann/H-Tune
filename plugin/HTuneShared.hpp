@@ -20,6 +20,7 @@ enum Param {
     kHistSection,       // trecho cujo histograma a tela quer ver (oculto)
     kAnalyze,           // gravar a análise da voz (editor)
     kEditorMode,        // 0 = Automático, 1 = Editor de notas
+    kFormant,           // Timbre da voz (semitons, −6 a +6)
     kOutDetected,       // nota cantada (MIDI, 0 = nenhuma)
     kOutTarget,         // nota de destino (MIDI)
     kOutResult,         // altura que sai depois da correção (MIDI)

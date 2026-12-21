@@ -90,6 +90,10 @@ protected:
             p.name = "Modo editor"; p.symbol = "modo_editor";
             p.hints = kParameterIsAutomatable | kParameterIsBoolean | kParameterIsInteger;
             break;
+        case kFormant:
+            p.name = "Timbre da voz"; p.symbol = "timbre"; p.unit = "st";
+            p.ranges.min = -6.f; p.ranges.max = 6.f; p.ranges.def = 0.f;
+            break;
         case kOutDetected:
             p.name = "Nota cantada"; p.symbol = "nota_cantada";
             p.hints = kParameterIsOutput; p.ranges.max = 127.f;
@@ -228,6 +232,11 @@ protected:
         engine.analyzing = wantAnalyze;
         analysis.recording = wantAnalyze && tp.playing;
         engine.editorMode = values[kEditorMode] > 0.5f;
+        engine.formant = values[kFormant];
+        // no editor o atraso sobe (para poder adiantar notas); o Ardour compensa
+        const int before = engine.latency();
+        engine.setEditorLatency(engine.editorMode);
+        if (engine.latency() != before) setLatency(uint32_t(engine.latency()));
         engine.notes = activeNotes->data();
         engine.nNotes = nActiveNotes;
 

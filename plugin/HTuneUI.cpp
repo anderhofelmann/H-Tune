@@ -45,7 +45,8 @@ enum HitId {
     // editor de notas
     eUndo, eAnalyze, eConfirmYes, eConfirmNo, eCenter, eOsc, eToolSel, eToolSplit, eZoomIn, eZoomOut, eFit,
     eOverview, eSectionJump, eRoll, eVolLane, eInsTune, eInsVib, eInsGain, eInsGainMinus, eInsGainPlus, eInsTrans,
-    eInsKept, eInsReset
+    eInsKept, eInsReset, eToolTime, eQuant, eQuantGrid, eQuantApply, eQuantReset, eQuantStrength, eInsFormant, eInsTimeMinus, eInsTimePlus,
+    hTimbre
 };
 
 struct Hit {
@@ -142,6 +143,7 @@ protected:
     {
         if (editorTab) return editorMouse(ev);
         const float x = float((ev.pos.getX() - ox) / sc), y = float((ev.pos.getY() - oy) / sc);
+        lastMouseX = x;
         if (!ev.press) {
             if (dragParam >= 0) { editParameter(uint32_t(dragParam), false); dragParam = -1; }
             return false;
@@ -162,6 +164,7 @@ protected:
         if (editorTab) return editorMotion(ev);
         if (dragParam < 0) return false;
         const float y = float((ev.pos.getY() - oy) / sc);
+        if (dragParam == kFormant) { setTimbreFromX(float((ev.pos.getX() - ox) / sc)); repaint(); return true; }
         setParam(uint32_t(dragParam), std::max(0.f, std::min(100.f, dragStartValue + (dragStartY - y) * 0.6f)));
         repaint();
         return true;
@@ -176,6 +179,12 @@ protected:
     {
         if (editorTab) return editorScroll(ev);
         const float x = float((ev.pos.getX() - ox) / sc), y = float((ev.pos.getY() - oy) / sc);
+        for (const Hit& h : hits)
+            if (h.id == hTimbre && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
+                setParam(kFormant, std::max(-6.f, std::min(6.f, values[kFormant] + (ev.delta.getY() > 0 ? 0.5f : -0.5f))), true);
+                repaint();
+                return true;
+            }
         for (const Hit& h : hits)
             if ((h.id == hKnobAmount || h.id == hKnobNat) && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
                 const uint32_t p = h.id == hKnobAmount ? kAmount : kNaturalness;
@@ -204,6 +213,10 @@ private:
         case hPower: setParam(kListenOriginal, values[kListenOriginal] > 0.5f ? 0.f : 1.f, true); break;
         case hToggleOrig: setParam(kListenOriginal, values[kListenOriginal] > 0.5f ? 0.f : 1.f, true); break;
         case hToggleVib: setParam(kKeepVibrato, values[kKeepVibrato] > 0.5f ? 0.f : 1.f, true); presetIndex = -1; break;
+        case hTimbre:
+            dragParam = kFormant; editParameter(kFormant, true);
+            setTimbreFromX(lastMouseX);
+            break;
         case hKnobAmount: case hKnobNat:
             dragParam = h.id == hKnobAmount ? kAmount : kNaturalness;
             dragStartY = y; dragStartValue = values[dragParam];
@@ -228,6 +241,15 @@ private:
         case hDetect: detectKeyForSelection(); break;
         default: break;
         }
+    }
+
+    void setTimbreFromX(float x)
+    {
+        float v = (x - timbreX) / timbreW * 12.f - 6.f;
+        v = std::round(std::max(-6.f, std::min(6.f, v)) * 2.f) / 2.f; // passos de meio semitom
+        if (std::fabs(v) < 0.26f) v = 0.f;
+        values[kFormant] = v;
+        setParameterValue(kFormant, v);
     }
 
     void setParam(uint32_t index, float v, bool gesture = false)
@@ -552,7 +574,22 @@ private:
         toggle(x, y + 208, w, "Manter vibrato", values[kKeepVibrato] > 0.5f, hToggleVib);
         toggle(x, y + 264, w, "Ouvir o original", values[kListenOriginal] > 0.5f, hToggleOrig);
         fontFaceId(fReg); fontSize(11); fillColor(hex(cDim)); textAlign(ALIGN_LEFT | ALIGN_TOP);
-        textBox(x + 4, y + 322, w - 8, "Arraste os botões para cima ou para baixo, ou use a roda do mouse. \"Ouvir o original\" compara sem correção.", nullptr);
+        // timbre da voz (formantes)
+        const float ty = y + 320;
+        box(x, ty, w, 80, 14, cPanel, cLine);
+        const float fv = values[kFormant];
+        txt(x + 14, ty + 20, "Timbre da voz", 14, cText, true);
+        char fb[32]; std::snprintf(fb, sizeof fb, fv == 0.f ? "natural" : "%+.1f", double(fv));
+        txt(x + w - 14, ty + 20, fb, 12.5f, fv == 0.f ? cMuted : cText, true, ALIGN_RIGHT);
+        timbreX = x + 18; timbreW = w - 36;
+        box(timbreX, ty + 44, timbreW, 6, 3, cLine);
+        const float c = timbreX + timbreW / 2, px = timbreX + timbreW * (fv + 6.f) / 12.f;
+        box(std::min(c, px), ty + 44, std::fabs(px - c), 6, 3, cAccent);
+        beginPath(); moveTo(c, ty + 40); lineTo(c, ty + 54); strokeColor(hex(cDim)); strokeWidth(1); stroke();
+        beginPath(); circle(px, ty + 47, 7); fillColor(hex(cText)); fill();
+        txt(timbreX, ty + 66, "mais escuro", 10.5f, cDim);
+        txt(timbreX + timbreW, ty + 66, "mais claro", 10.5f, cDim, false, ALIGN_RIGHT);
+        addHit(x, ty + 30, w, 44, hTimbre);
     }
 
     void drawFooter()
@@ -560,7 +597,7 @@ private:
         beginPath(); moveTo(0, 578.5f); lineTo(BW, 578.5f); strokeColor(hex(cLine)); strokeWidth(1); stroke();
         const bool v = values[kOutVoiced] > 0.5f;
         txt(20, 594, std::string("Mono · ") + (v ? "voz detectada" : "aguardando voz") + " · compasso " + std::to_string(int(values[kOutBar])), 11.5f, cDim);
-        txt(860, 594, "Atraso de 33 ms, compensado automaticamente pelo Ardour · v0.1 alfa", 11.5f, cDim, false, ALIGN_RIGHT);
+        txt(860, 594, "Atraso de 33 ms (no editor, 193 ms), compensado pelo Ardour · v0.1 alfa", 11.5f, cDim, false, ALIGN_RIGHT);
     }
 
     void drawPresetMenu()
@@ -596,6 +633,7 @@ private:
     std::vector<Hit> hits;
     float sc = 1, ox = 0, oy = 0;
     int dragParam = -1;
+    float timbreX = 0, timbreW = 1, lastMouseX = 0;
     float dragStartY = 0, dragStartValue = 0;
     bool editorTab = false, presetOpen = false;
     int presetIndex = 0;
