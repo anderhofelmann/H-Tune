@@ -22,6 +22,18 @@ Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 c
 
 > Voz solo (mono). Não corrige acordes. Atraso de ~33 ms, compensado automaticamente pelo Ardour.
 
+## Telas
+
+| Tom por trecho: cada parte da música com o seu tom | Presets prontos |
+|---|---|
+| ![Mudança de tom](docs/mudanca-de-tom.png) | ![Presets](docs/presets.png) |
+
+A janela pode ser redimensionada e tudo cresce junto, nítido em monitores grandes:
+
+![Janela grande](docs/janela-grande.png)
+
+*Capturas da versão 0.1.0-alfa tocando uma voz sintética de teste.*
+
 ## Instalar
 
 1. Baixe o pacote da sua máquina na página [Releases](https://github.com/anderhofelmann/h-tune/releases): `linux-x86_64` (Intel/AMD) ou `linux-aarch64` (ARM). Funciona do Ubuntu 20.04 em diante.
