@@ -62,10 +62,20 @@ jobs:
           tar -C pacote -czf "${NOME}.tar.gz" h-tune
           echo "nome=${NOME}" >> "$GITHUB_OUTPUT"
 
+      - name: Pacote .deb (instala com dois cliques)
+        run: |
+          VERSAO="${GITHUB_REF_NAME}"
+          case "$VERSAO" in v*) VERSAO="${VERSAO#v}" ;; *) VERSAO="0.1.0-dev-${GITHUB_SHA::7}" ;; esac
+          case "${{ matrix.arch }}" in x86_64) ARQ=amd64 ;; aarch64) ARQ=arm64 ;; esac
+          DEB=$(./empacotar-deb.sh "$VERSAO" "$ARQ")
+          dpkg-deb -I "$DEB" | head -12
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.pacote.outputs.nome }}
-          path: ${{ steps.pacote.outputs.nome }}.tar.gz
+          path: |
+            ${{ steps.pacote.outputs.nome }}.tar.gz
+            *.deb
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -80,7 +90,9 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: pacotes/*.tar.gz
+          files: |
+            pacotes/*.tar.gz
+            pacotes/*.deb
           generate_release_notes: true
           # versões alfa/beta aparecem como pré-lançamento
           prerelease: ${{ contains(github.ref_name, 'alfa') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') }}

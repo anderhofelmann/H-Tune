@@ -52,15 +52,22 @@ Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 c
 
 ## Instalar
 
-1. Baixe o pacote da sua máquina na página [Releases](https://github.com/anderhofelmann/h-tune/releases): `linux-x86_64` (Intel/AMD) ou `linux-aarch64` (ARM). Funciona do Ubuntu 20.04 em diante.
-2. Descompacte, abra um terminal na pasta e rode `./instalar.sh`. Ele copia para `~/.lv2`, `~/.vst3` e `~/.clap`, sem senha.
+**Jeito mais fácil: pacote .deb** (Ubuntu 20.04 em diante)
+
+1. Na página [Releases](https://github.com/anderhofelmann/H-Tune/releases), baixe o `.deb` da sua máquina: `h-tune_…_amd64.deb` (Intel/AMD, a maioria) ou `h-tune_…_arm64.deb` (ARM).
+2. Dê dois cliques no arquivo e escolha **Instalar** (o Ubuntu pede a sua senha). Se preferir o terminal, na pasta do arquivo:
+   ```bash
+   sudo apt install ./h-tune_0.1.0~alfa_amd64.deb
+   ```
 3. No Ardour, adicione **H-Tune** na faixa de voz. Se não aparecer: *Janela → Gerenciador de Plugins → Procurar novos plugins*.
 
-Para remover: `./instalar.sh --remover`.
+Os plugins vão para `/usr/lib/lv2`, `/usr/lib/vst3` e `/usr/lib/clap`, onde o Ardour já procura. Para remover: no gerenciador de programas, ou `sudo apt remove h-tune`. Versões novas instalam por cima.
 
-**Ardour em Flatpak:** o Flatpak só enxerga pastas liberadas para ele. Normalmente isto resolve (rode uma vez):
+**Sem senha (só para o seu usuário):** baixe o `.tar.gz`, descompacte e rode `./instalar.sh` na pasta. Ele copia para `~/.lv2`, `~/.vst3` e `~/.clap`. Para remover: `./instalar.sh --remover`. Use um jeito ou o outro: com os dois, o plugin aparece duplicado no Ardour.
+
+**Ardour em Flatpak:** o Flatpak só enxerga pastas liberadas para ele. Use o `.tar.gz` com `./instalar.sh` e rode uma vez:
 `flatpak override --user --filesystem=~/.lv2:ro --filesystem=~/.vst3:ro --filesystem=~/.clap:ro org.ardour.Ardour`
-Se ainda assim não aparecer, abra um aviso em *Issues*. O Ardour do site ardour.org, do apt e do Ubuntu Studio não precisa disso.
+O Ardour do Ubuntu Studio, do apt e do site ardour.org não precisa disso.
 
 ## Compilar a partir do código
 
@@ -70,6 +77,7 @@ git clone --recursive https://github.com/anderhofelmann/h-tune
 cd h-tune
 make test      # testes do motor de áudio
 make           # plugins em bin/
+./empacotar-deb.sh 0.1.0-alfa   # gera o .deb (opcional)
 ./instalar.sh
 ```
 
