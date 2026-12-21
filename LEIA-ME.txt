@@ -1,7 +1,7 @@
 H-Tune — correção de afinação vocal natural
 ============================================
 
-VERSÃO ALFA (0.1.0-alfa): ainda não testada numa sessão real do Ardour.
+VERSÃO ALFA (0.2.0-alfa): ainda não testada numa sessão real do Ardour.
 Pode ter falhas. Use em cópias dos seus projetos.
 
 INSTALAR
@@ -22,4 +22,13 @@ USO RÁPIDO
     deixa os deslizes). "Manter vibrato" preserva o seu vibrato.
   - "Ouvir o original" compara com a voz sem correção.
 
-Projeto livre (GPL v3): https://github.com/anderhofelmann/h-tune
+EDITOR DE NOTAS (aba "Editor de notas")
+  1. Clique em "Analisar a voz", dê play na faixa do começo ao fim e clique
+     em "Parar análise".
+  2. Arraste os blocos para cima/baixo para mudar a nota, ou use "Afinar tudo".
+  3. Na faixa Volume, arraste para mudar o volume de cada nota.
+  Edite a gravação no Ardour antes de analisar: as correções ficam presas à
+  posição na música.
+
+Projeto livre (GPL v3): https://github.com/anderhofelmann/H-Tune
+Desenvolvido por Anderson Höfelmann com ajuda de IA (Claude, da Anthropic).

@@ -1,9 +1,11 @@
 # H-Tune
 
-**Correção de afinação vocal natural, para Linux.** Plugin LV2, VST3 e CLAP feito para o Ardour (funciona em outros programas também), com tom por trecho para músicas que modulam.
+**Correção de afinação vocal natural, para Linux.** Plugin LV2, VST3 e CLAP feito para o Ardour (funciona em outros programas também), com tom por trecho para músicas que modulam e um **editor de notas** para colocar cada nota no lugar.
+
+Desenvolvido por Anderson Höfelmann **com ajuda de IA** (Claude, da Anthropic): o código foi escrito em conjunto com a IA, a partir das ideias, decisões e revisões do autor.
 
 > [!WARNING]
-> **Versão alfa (0.1.0-alfa), ainda não testada no Ardour.** O motor de áudio passou nos testes automáticos com voz sintética e o plugin foi testado num host LV2 de testes, mas **ainda não foi usado por ninguém numa sessão real do Ardour, com voz de verdade**. Pode ter falhas. Use em cópias dos seus projetos e conte o que encontrar em *Issues*.
+> **Versão alfa (0.2.0-alfa), ainda não testada no Ardour.** O motor de áudio passou nos testes automáticos com voz sintética e o plugin foi testado num host LV2 de testes, mas **ainda não foi usado por ninguém numa sessão real do Ardour, com voz de verdade**. Pode ter falhas. Use em cópias dos seus projetos e conte o que encontrar em *Issues*.
 
 *English below.*
 
@@ -16,6 +18,7 @@ Os corretores livres costumam ser difíceis de usar ou soar robóticos. O H-Tune
 - **Natural:** mudança de altura por PSOLA (trabalha ciclo a ciclo da voz), que preserva o timbre. Sem correção, a saída é idêntica à entrada.
 - **Tom por trecho:** cada trecho da música tem o seu tom e escala (maior, menor, pentatônica ou cromática). O plugin acompanha o compasso do Ardour e troca de tom sozinho. "Detectar pela gravação" sugere o tom a partir do que você cantou.
 - **Simples:** dois botões (Correção e Naturalidade), "Manter vibrato", presets e "Ouvir o original" para comparar.
+- **Editor de notas** (inspirado no Melodyne): analise a faixa e as notas aparecem como blocos sobre um teclado, alinhadas aos compassos. Arraste um bloco para mudar a nota, ajuste volume, vibrato e transição de cada nota, divida notas, marque passagens como "mantidas" e use o **Afinar tudo** com **Centro** e **Oscilação** separados. Tudo fica salvo na sessão do Ardour.
 - **Telas de qualquer tamanho:** a janela pode ser redimensionada, do notebook ao monitor grande.
 
 Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 cents): o erro médio cai de **27 cents para cerca de 3 cents**, abaixo do que o ouvido percebe (~5), com o vibrato e os formantes preservados.
@@ -24,15 +27,23 @@ Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 c
 
 ## Telas
 
-| Tom por trecho: cada parte da música com o seu tom | Presets prontos |
+**Editor de notas** num monitor grande: trechos e atalhos à esquerda, a nota selecionada à direita, faixa de volume embaixo.
+
+![Editor de notas](docs/editor.png)
+
+| Editor numa janela menor, com "Afinar tudo" | Modo Automático |
 |---|---|
-| ![Mudança de tom](docs/mudanca-de-tom.png) | ![Presets](docs/presets.png) |
+| ![Editor compacto](docs/editor-compacto.png) | ![Modo Automático](docs/h-tune.png) |
 
-A janela pode ser redimensionada e tudo cresce junto, nítido em monitores grandes:
+*Capturas da versão 0.2.0-alfa com uma voz sintética de teste. Laranja = fora do lugar, azul = no lugar; a linha cinza é a voz cantada e a branca, como vai sair.*
 
-![Janela grande](docs/janela-grande.png)
+## Como usar o editor
 
-*Capturas da versão 0.1.0-alfa tocando uma voz sintética de teste.*
+1. Na faixa de voz, abra o H-Tune e vá na aba **Editor de notas**.
+2. Clique em **Analisar a voz**, dê play na faixa do começo ao fim e clique em **Parar análise**.
+3. As notas aparecem como blocos. Arraste para cima ou para baixo para mudar a nota (Ctrl = ajuste fino de 5 cents), ou use **Afinar tudo**.
+4. Na faixa **Volume**, arraste o bloco para mudar o volume da nota (ou Shift + ↑↓).
+5. Edite a gravação no Ardour *antes* de analisar: as correções ficam presas à posição na música. Se mover a gravação depois, analise de novo.
 
 ## Instalar
 
@@ -59,18 +70,19 @@ make           # plugins em bin/
 
 ## Próximas etapas
 
-- **Editor de notas** (inspirado no Melodyne): notas em blocos para arrastar, volume por nota, faixa de tons por trecho, "Afinar tudo" com centro e oscilação separados.
-- Presets e acabamento.
+- Testes com voz real no Ardour e ajustes finos de som.
+- Controle de timbre (formantes) e mover o tempo de uma nota.
 
 ## Estrutura
 
 - `src/HTuneDSP.hpp`: motor de áudio sem dependências (detecção YIN + PSOLA).
+- `src/HTuneEditor.hpp`: análise gravada, divisão em notas e edições.
 - `plugin/`: plugin e tela, com o [DPF](https://github.com/DISTRHO/DPF).
 - `tests/`: testes com voz sintética e um mini-host LV2.
 
 ## Licença
 
-GPL v3 ou posterior. © 2026 Anderson Höfelmann. Fontes: Inter (SIL OFL 1.1) e DejaVu (símbolos).
+GPL v3 ou posterior. © 2026 Anderson Höfelmann, desenvolvido com ajuda de IA (Claude, da Anthropic). Fontes: Inter (SIL OFL 1.1) e DejaVu (símbolos).
 
 H-Tune é um projeto independente, sem relação com a Antares ou com a marca Auto-Tune®, nem com a Celemony (Melodyne®).
 
@@ -78,8 +90,8 @@ H-Tune é um projeto independente, sem relação com a Antares ou com a marca Au
 
 ## English
 
-> **Alpha (0.1.0-alpha), not yet tested in a real Ardour session with a real voice.** Automated tests with synthetic voices pass; expect bugs. Please report issues.
+> **Alpha (0.2.0-alpha), not yet tested in a real Ardour session with a real voice.** Automated tests with synthetic voices pass; expect bugs. Please report issues.
 
-**Natural vocal pitch correction for Linux** (LV2, VST3, CLAP), designed for Ardour. It corrects only the *center* of each note, so vibrato, slides and the singer's timbre are kept (PSOLA pitch shifting). Each song section can have its own key and scale, following Ardour's bar position, which suits songs that modulate.
+**Natural vocal pitch correction for Linux** (LV2, VST3, CLAP), designed for Ardour. It corrects only the *center* of each note, so vibrato, slides and the singer's timbre are kept (PSOLA pitch shifting). Each song section can have its own key and scale, following Ardour's bar position, which suits songs that modulate. A Melodyne-inspired **note editor** shows the analysed notes as blocks you can drag, with per-note volume, vibrato and transition. Developed by Anderson Höfelmann **with the help of AI** (Claude, by Anthropic).
 
 Install: download the package for your CPU from *Releases*, run `./instalar.sh` (installs to `~/.lv2`, `~/.vst3`, `~/.clap`). Build from source: `make test && make`. License: GPL-3.0-or-later. Independent project, not affiliated with Antares (Auto-Tune®) or Celemony (Melodyne®).

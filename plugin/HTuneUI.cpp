@@ -560,7 +560,7 @@ private:
         beginPath(); moveTo(0, 578.5f); lineTo(BW, 578.5f); strokeColor(hex(cLine)); strokeWidth(1); stroke();
         const bool v = values[kOutVoiced] > 0.5f;
         txt(20, 594, std::string("Mono · ") + (v ? "voz detectada" : "aguardando voz") + " · compasso " + std::to_string(int(values[kOutBar])), 11.5f, cDim);
-        txt(860, 594, "Atraso de 33 ms, compensado automaticamente pelo Ardour · v0.1 alfa", 11.5f, cDim, false, ALIGN_RIGHT);
+        txt(860, 594, "Atraso de 33 ms, compensado automaticamente pelo Ardour · v0.2 alfa", 11.5f, cDim, false, ALIGN_RIGHT);
     }
 
     void drawPresetMenu()
