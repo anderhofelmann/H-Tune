@@ -2,6 +2,9 @@
 
 **Correção de afinação vocal natural, para Linux.** Plugin LV2, VST3 e CLAP feito para o Ardour (funciona em outros programas também), com tom por trecho para músicas que modulam.
 
+> [!WARNING]
+> **Versão alfa (0.1.0-alfa), ainda não testada no Ardour.** O motor de áudio passou nos testes automáticos com voz sintética e o plugin foi testado num host LV2 de testes, mas **ainda não foi usado por ninguém numa sessão real do Ardour, com voz de verdade**. Pode ter falhas. Use em cópias dos seus projetos e conte o que encontrar em *Issues*.
+
 *English below.*
 
 ![H-Tune](docs/h-tune.png)
@@ -62,6 +65,8 @@ H-Tune é um projeto independente, sem relação com a Antares ou com a marca Au
 ---
 
 ## English
+
+> **Alpha (0.1.0-alpha), not yet tested in a real Ardour session with a real voice.** Automated tests with synthetic voices pass; expect bugs. Please report issues.
 
 **Natural vocal pitch correction for Linux** (LV2, VST3, CLAP), designed for Ardour. It corrects only the *center* of each note, so vibrato, slides and the singer's timbre are kept (PSOLA pitch shifting). Each song section can have its own key and scale, following Ardour's bar position, which suits songs that modulate.
 

@@ -79,3 +79,5 @@ jobs:
         with:
           files: pacotes/*.tar.gz
           generate_release_notes: true
+          # versões alfa/beta aparecem como pré-lançamento
+          prerelease: ${{ contains(github.ref_name, 'alfa') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') }}

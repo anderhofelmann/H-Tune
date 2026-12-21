@@ -1,6 +1,9 @@
 H-Tune — correção de afinação vocal natural
 ============================================
 
+VERSÃO ALFA (0.1.0-alfa): ainda não testada numa sessão real do Ardour.
+Pode ter falhas. Use em cópias dos seus projetos.
+
 INSTALAR
   1. Abra um terminal nesta pasta.
   2. Rode:  ./instalar.sh
