@@ -497,8 +497,8 @@ private:
             }
             strokeColor(hex(c)); strokeWidth(wdt); lineCap(ROUND); lineJoin(ROUND); stroke();
         };
-        plot(false, cAmber, 1.8f);
-        plot(true, cTeal, 2.2f);
+        plot(true, cTeal, 3.f);    // como sai (verde)
+        plot(false, cAmber, 1.6f); // como foi cantado (laranja), por cima
     }
 
     void knob(float x, float y, float w, const char* name, const char* hint, float v, uint32_t color, HitId id)

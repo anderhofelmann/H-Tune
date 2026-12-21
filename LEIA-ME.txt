@@ -1,0 +1,22 @@
+H-Tune — correção de afinação vocal natural
+============================================
+
+INSTALAR
+  1. Abra um terminal nesta pasta.
+  2. Rode:  ./instalar.sh
+  3. Abra o Ardour e adicione "H-Tune" na faixa de voz (mono).
+     Se não aparecer: Janela → Gerenciador de Plugins → Procurar novos plugins.
+
+REMOVER
+  ./instalar.sh --remover
+
+USO RÁPIDO
+  - Em cima, "Tons da música": cada trecho com o seu tom. "+ Mudança de tom"
+    cria um trecho novo no compasso onde a música está.
+  - À esquerda: escolha o tom e a escala do trecho selecionado.
+    Use "Cromática" em passagens fora do tom.
+  - À direita: Correção (quanto puxa para a nota) e Naturalidade (quanto
+    deixa os deslizes). "Manter vibrato" preserva o seu vibrato.
+  - "Ouvir o original" compara com a voz sem correção.
+
+Projeto livre (GPL v3): https://github.com/anderhofelmann/h-tune
