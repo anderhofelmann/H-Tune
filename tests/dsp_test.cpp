@@ -339,6 +339,8 @@ int main(int argc, char** argv)
             // mover no tempo: nota 4 (Si, começa em 2,2 s) adiantada 100 ms
             {
                 auto v = notes; v[2].target = v[2].center; v[4].gainDb = 0; // sem as edições anteriores
+                Engine e0; e0.prepare(SR); e0.editorMode = true; e0.setEditorLatency(true); e0.notes = v.data(); e0.nNotes = int(v.size());
+                const auto out0 = runTL(e0, in);
                 v[3].timeShift = -0.1f;
                 Engine mv; mv.prepare(SR); mv.editorMode = true; mv.setEditorLatency(true); mv.notes = v.data(); mv.nNotes = int(v.size());
                 const auto o2 = runTL(mv, in);
@@ -347,6 +349,31 @@ int main(int argc, char** argv)
                 const double early = c ? s / c : 0;
                 std::snprintf(buf, sizeof buf, "editor: nota adiantada 100 ms já soa em 1,72–1,78 s: %.2f (Si cantado = 71,18; antes ali era Lá, 68,78)", early);
                 check(std::fabs(early - 71.18) < 0.3, buf);
+                // coeso: nenhum buraco na voz (janelas de 10 ms com som na entrada também têm som na saída)
+                auto gaps = [&](const std::vector<float>& o) { // janelas de 10 ms com a voz quase sumida
+                    int bad = 0;
+                    for (size_t a = size_t(0.3 * SR); a + 480 < in.size() - size_t(0.5 * SR); a += 480) {
+                        double so = 0;
+                        for (size_t k = a; k < a + 480; ++k) so += double(o[k]) * o[k];
+                        if (std::sqrt(so / 480) < 0.03) ++bad; // voz de teste ~0,28 RMS; só o fade entre notas fica abaixo
+                    }
+                    return bad;
+                };
+                const int g1 = gaps(o2);
+                // atrasar: a nota anterior (Lá) estica e ocupa o lugar
+                auto w = v; w[3].timeShift = 0.1f;
+                Engine dl; dl.prepare(SR); dl.editorMode = true; dl.setEditorLatency(true); dl.notes = w.data(); dl.nNotes = int(w.size());
+                const auto o3 = runTL(dl, in);
+                const auto p3 = analyzePitch(o3);
+                double s3 = 0; int c3 = 0; for (int k = 178; k < 184; ++k) if (p3[size_t(k)] > 0) { s3 += p3[size_t(k)]; ++c3; }
+                const double stretched = c3 ? s3 / c3 : 0;
+                const int g2 = gaps(o3);
+                std::snprintf(buf, sizeof buf, "editor: nota atrasada 100 ms: em 1,78–1,84 s ainda soa o Lá esticado (%.2f); trechos sem voz: %d e %d (sem mover: %d)", stretched, g1, g2, gaps(out0));
+                check(std::fabs(stretched - 68.78) < 0.4 && g1 <= gaps(out0) + 1 && g2 <= gaps(out0) + 1, buf);
+                // limite: a nota não pode atropelar a vizinha
+                float lo, hi; shiftRange(v.data(), int(v.size()), 3, SR, lo, hi);
+                std::snprintf(buf, sizeof buf, "editor: limites de tempo da nota respeitam as vizinhas (%.0f a %+.0f ms)", lo * 1000.0, hi * 1000.0);
+                check(lo >= -0.15f && hi <= 0.15f && lo < 0 && hi > 0, buf);
                 std::snprintf(buf, sizeof buf, "editor: atraso no modo editor %.0f ms (para poder adiantar notas)", mv.latency() * 1000.0 / SR);
                 check(mv.latency() * 1000.0 / SR < 200, buf);
             }

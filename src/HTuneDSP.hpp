@@ -284,7 +284,7 @@ public:
                 else if (editorMode) {
                     // volume da nota que está saindo agora (com rampa de ~10 ms)
                     float g = 1.f;
-                    const int k = notes && nNotes ? findDestNote(notes, nNotes, r + offset, sr) : -1;
+                    const int k = notes && nNotes ? findNote(notes, nNotes, int64_t(warpToSrc(notes, nNotes, double(r + offset), sr))) : -1;
                     if (k >= 0 && notes[k].gainDb != 0.f) g = std::pow(10.f, notes[k].gainDb / 20.f);
                     gainCur += (g - gainCur) * gainCoef;
                     y *= gainCur;
@@ -570,19 +570,13 @@ private:
 
         // editor: de onde vem o som (nota movida no tempo) e timbre da nota
         double src = s0;
-        bool mute = false;
         int destK = -1;
         float form = formant;
         if (editorMode && notes && nNotes) {
-            destK = findDestNote(notes, nNotes, int64_t(s0) + offset, sr);
-            if (destK >= 0) {
-                src = s0 - double(notes[destK].timeShift) * sr;
-                form += notes[destK].formant;
-            } else {
-                // lugar de onde uma nota saiu (foi movida): fica em silêncio
-                const int ok = findNote(notes, nNotes, int64_t(s0) + offset);
-                if (ok >= 0 && notes[ok].timeShift != 0.f) mute = true;
-            }
+            // mapa de tempo contínuo: notas movidas esticam ou encurtam as vizinhas
+            src = warpToSrc(notes, nNotes, s0 + double(offset), sr) - double(offset);
+            destK = findNote(notes, nNotes, int64_t(src) + offset);
+            if (destK >= 0) form += notes[destK].formant;
         }
 
         float detMidi = 0; bool voiced = false;
@@ -600,7 +594,18 @@ private:
         if (nk != markTail) { const double d = marks[nk] - a; if (d > T * 0.5 && d < T * 1.5) spacing = d; }
         // sem correção nem timbre: o ciclo volta exatamente ao seu lugar
         double s = s0;
-        if (std::fabs(shift) < 1e-3f && std::fabs(form) < 1e-3f) s = a + (s0 - src);
+        // (só quando o tempo não está sendo esticado nem encurtado aqui)
+        const double lag = s0 - src;
+        const bool steady = std::fabs(lag - prevLag) < 2.0;
+        prevLag = lag;
+        if (std::fabs(shift) < 1e-3f && std::fabs(form) < 1e-3f && steady) {
+            if (!editorMode) s = a + lag;
+            else {
+                // no editor, volta ao lugar aos poucos (sem salto entre ciclos)
+                const double d = (a + lag) - s0;
+                s = std::fabs(d) < 1.0 ? a + lag : s0 + 0.15 * d;
+            }
+        }
         nextSyn = std::max(s0 + 1.0, s + spacing / double(ratio));
 
         // janela assimétrica: sobe desde o ciclo anterior e desce até o próximo.
@@ -612,7 +617,7 @@ private:
         int R = int(std::min(hi, std::max(lo, float(nextSyn - s))));
         L = std::max(2, std::min<int>(L, int(si - readPos - 1)));
         R = std::max(2, R);
-        if (!mute) {
+        {
             const double newest = double(w - 1);
             for (int k = -L; k < R; ++k) {
                 const float wv = k < 0 ? hann[size_t(float(k + L) / L * 2048.f)] : hann[2048 + size_t(float(k) / R * 2047.f)];
@@ -647,7 +652,7 @@ private:
     std::vector<Estimate> est;
     size_t estHead = 0;
     int estCount = 0;
-    double nextSyn = 0, prevSyn = 0;
+    double nextSyn = 0, prevSyn = 0, prevLag = 0;
     int extraLook = 0;
 
     float corr = 0, centerMidi = -1, targetMidi = -1, detSmooth = 0, slopeSmooth = 0;

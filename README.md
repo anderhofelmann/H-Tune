@@ -19,7 +19,7 @@ Os corretores livres costumam ser difíceis de usar ou soar robóticos. O H-Tune
 - **Tom por trecho:** cada trecho da música tem o seu tom e escala (maior, menor, pentatônica ou cromática). O plugin acompanha o compasso do Ardour e troca de tom sozinho. "Detectar pela gravação" sugere o tom a partir do que você cantou.
 - **Simples:** dois botões (Correção e Naturalidade), "Manter vibrato", presets e "Ouvir o original" para comparar.
 - **Editor de notas** (inspirado no Melodyne): analise a faixa e as notas aparecem como blocos sobre um teclado, alinhadas aos compassos. Arraste um bloco para mudar a nota, ajuste volume, vibrato e transição de cada nota, divida notas, marque passagens como "mantidas" e use o **Afinar tudo** com **Centro** e **Oscilação** separados. Tudo fica salvo na sessão do Ardour.
-- **Tempo e quantização:** a ferramenta **Tempo** adianta ou atrasa uma nota (até 150 ms) e o botão **Quantizar** coloca todas as notas na grade (semínima, colcheia ou semicolcheia), com força ajustável, seguindo o andamento do Ardour.
+- **Tempo e quantização:** a ferramenta **Tempo** adianta ou atrasa uma nota (até 150 ms) e a nota vizinha estica ou encurta junto, sem sobrepor nem deixar buraco e o botão **Quantizar** coloca todas as notas na grade (semínima, colcheia ou semicolcheia), com força ajustável, seguindo o andamento do Ardour.
 - **Timbre (formantes):** deixe a voz mais clara ou mais escura sem mudar a nota, na voz toda (modo Automático) ou só numa nota (editor).
 - **Telas de qualquer tamanho:** a janela pode ser redimensionada, do notebook ao monitor grande.
 

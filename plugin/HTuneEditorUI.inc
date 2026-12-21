@@ -42,7 +42,8 @@
     float mToY(float m) const { return rollY + (pitchHi - m + 0.5f) * rowH; }
     int64_t shiftOf(const EditNote& e) { return int64_t(double(e.timeShift) * sampleRate()); }
     int64_t dStart(const EditNote& e) { return e.start + shiftOf(e); }
-    int64_t dEnd(const EditNote& e) { return e.end + shiftOf(e); }
+    int64_t dEnd(const EditNote& e) { return int64_t(warpToDst(enotes.data(), int(enotes.size()), double(e.end), sampleRate())); }
+    int64_t toDst(int64_t t) { return int64_t(warpToDst(enotes.data(), int(enotes.size()), double(t), sampleRate())); }
 
     uint16_t maskAtTime(int64_t t)
     {
@@ -428,7 +429,7 @@
             const EditNote& e = enotes[i];
             const float x0 = tToX(dStart(e)), x1 = tToX(dEnd(e));
             if (x1 < rollX || x0 > rollX + rollW) continue;
-            if (e.timeShift != 0.f) { // onde a nota estava no tempo
+            if (std::fabs(x0 - tToX(e.start)) > 1.f || std::fabs(x1 - tToX(e.end)) > 1.f) { // onde a nota estava no tempo
                 const float ox0 = tToX(e.start), ox1 = tToX(e.end), cy0 = mToY(e.target);
                 beginPath(); roundedRect(ox0 + 1, cy0 - rowH * 0.3f, std::max(3.f, ox1 - ox0 - 2), rowH * 0.6f, rowH * 0.3f);
                 strokeColor(hex(cDim, 0.7f)); strokeWidth(1); stroke();
@@ -467,7 +468,8 @@
                     int64_t ft = f.t;
                     if (pass == 1) {
                         const int k = findNote(enotes.data(), int(enotes.size()), f.t);
-                        if (k >= 0) { const EditNote& e = enotes[size_t(k)]; m += (e.target - e.center) + (1.f - e.vibrato) * std::max(-1.5f, std::min(1.5f, e.center - f.midi)); ft += shiftOf(e); }
+                        if (k >= 0) { const EditNote& e = enotes[size_t(k)]; m += (e.target - e.center) + (1.f - e.vibrato) * std::max(-1.5f, std::min(1.5f, e.center - f.midi)); (void)e; }
+                        ft = toDst(f.t);
                     }
                     const float px = tToX(ft);
                     if (pen && px - lastX < 0.5f && samplesPerPx > 40) continue;
@@ -670,6 +672,17 @@
         toast("Analisando: dê play na faixa da voz do começo ao fim e depois clique em \"Parar análise\".");
     }
 
+    // anda a nota no tempo até onde as vizinhas deixam
+    void nudgeTime(int idx, float d)
+    {
+        if (idx < 0 || idx >= int(enotes.size())) return;
+        pushUndo();
+        const float before = enotes[size_t(idx)].timeShift;
+        const float got = setShift(enotes, idx, before + d, sampleRate());
+        if (std::fabs(got - before) < 1e-5f) toast("A nota já está no limite: as vizinhas não podem encurtar mais.");
+        pushNotes();
+    }
+
     void changeNote(int idx, const std::function<void(EditNote&)>& fn, bool undo = true)
     {
         if (idx < 0 || idx >= int(enotes.size())) return;
@@ -742,7 +755,7 @@
             pushUndo();
             edrag = h->id == eCenter ? dCenter : dOsc; sliderSet(edrag, x); break;
         case eToolSel: etool = 0; break;
-        case eToolTime: etool = 2; toast("Tempo: arraste uma nota para os lados (até 150 ms). Para todas de uma vez, use Quantizar."); break;
+        case eToolTime: etool = 2; toast("Tempo: arraste uma nota para os lados (até 150 ms); a nota vizinha estica ou encurta junto."); break;
         case eQuant: quantOpen = !quantOpen; break;
         case eQuantGrid: qGrid = h->data; break;
         case eQuantStrength: edrag = dQuant; sliderSet(dQuant, x); break;
@@ -764,8 +777,8 @@
             toast("Todas as notas voltaram ao tempo cantado.");
             break;
         case eInsFormant: pushUndo(); edrag = dInsFormant; dragMoved = true; sliderSet(dInsFormant, x); break;
-        case eInsTimeMinus: changeNote(esel, [](EditNote& e) { e.timeShift = std::max(-0.15f, e.timeShift - 0.01f); }); break;
-        case eInsTimePlus: changeNote(esel, [](EditNote& e) { e.timeShift = std::min(0.15f, e.timeShift + 0.01f); }); break;
+        case eInsTimeMinus: nudgeTime(esel, -0.01f); break;
+        case eInsTimePlus: nudgeTime(esel, 0.01f); break;
         case eToolSplit: etool = 1; toast("Dividir nota: clique numa nota no ponto onde quer cortar."); break;
         case eZoomIn: { const int64_t c = viewStart + int64_t(viewLen / 2); viewLen = std::max(sampleRate() * 1.0, viewLen / 1.5); viewStart = c - int64_t(viewLen / 2); followPlayhead = false; break; }
         case eZoomOut: { const int64_t c = viewStart + int64_t(viewLen / 2); viewLen = std::min(sampleRate() * 1200.0, viewLen * 1.5); viewStart = c - int64_t(viewLen / 2); break; }
@@ -854,8 +867,7 @@
             if (dragNote < 0 || dragNote >= int(enotes.size())) break;
             const double secs = double(x - dragX0) / rollW * viewLen / sampleRate();
             if (std::fabs(x - dragX0) > 2) dragMoved = true;
-            EditNote& e = enotes[size_t(dragNote)];
-            e.timeShift = float(std::max(-0.15, std::min(0.15, std::round((double(dragV0) + secs) * 200.0) / 200.0))); // passos de 5 ms
+            setShift(enotes, dragNote, float(std::round((double(dragV0) + secs) * 200.0) / 200.0), sampleRate()); // passos de 5 ms
             break;
         }
         case dQuant: case dInsFormant: sliderSet(edrag, x); break;
@@ -906,7 +918,7 @@
         if (enotes.empty()) return false;
         if ((ev.key == kKeyLeft || ev.key == kKeyRight) && (ev.mod & kModifierAlt) != 0 && esel >= 0) {
             const float d = ev.key == kKeyRight ? 0.01f : -0.01f;
-            changeNote(esel, [d](EditNote& e) { e.timeShift = std::max(-0.15f, std::min(0.15f, e.timeShift + d)); });
+            nudgeTime(esel, d);
             repaint();
             return true;
         }

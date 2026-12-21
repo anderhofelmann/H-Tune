@@ -114,21 +114,127 @@ inline int findNote(const EditNote* n, int count, int64_t t)
     return (found >= 0 && t < n[found].end) ? found : -1;
 }
 
-// nota que SOA no instante t (já com o tempo movido); maxShift em amostras
-inline int findDestNote(const EditNote* n, int count, int64_t t, double sr)
+// ── Mapa de tempo (mover notas sem sobrepor nem deixar buraco) ──
+// O início de cada nota é um ponto fixo: (onde foi cantado → onde vai soar).
+// Entre dois pontos o som é esticado ou encurtado por igual, então mover uma
+// nota estica ou encurta a anterior. Depois de uma pausa, o fim da nota também
+// fica preso (a pausa absorve a mudança) e, em pausas longas, o tempo volta ao
+// original. Tudo é calculado na hora, sem alocar memória (seguro no áudio).
+namespace warp {
+constexpr double kJoin = 0.25;   // silêncio menor que isto não é pausa: as notas andam juntas (s)
+constexpr double kGuard = 0.25;  // em pausas longas, a esta distância o tempo volta ao original (s)
+constexpr double kMinR = 0.3, kMaxR = 3.0; // quanto um trecho pode encurtar ou esticar
+constexpr int kMax = 48;
+
+struct Anchors { double src[kMax], dst[kMax]; int n = 0; };
+
+inline void add(Anchors& A, double s, double d)
 {
-    const int64_t maxShift = int64_t(0.16 * sr);
+    if (A.n >= kMax) return;
+    if (A.n > 0 && s <= A.src[A.n - 1]) return; // fora de ordem: ignora
+    A.src[A.n] = s; A.dst[A.n] = d; ++A.n;
+}
+
+// pontos das notas i0..i1 (inclusive), em amostras da linha do tempo
+inline void build(const EditNote* n, int count, int i0, int i1, double sr, Anchors& A)
+{
+    A.n = 0;
+    const double guard = kGuard * sr, join = kJoin * sr, longGap = 2.0 * kGuard * sr;
+    for (int i = i0; i <= i1; ++i) {
+        const double s = double(n[i].start), e = double(n[i].end), sh = double(n[i].timeShift) * sr;
+        const double gapPrev = i > 0 ? s - double(n[i - 1].end) : 1e18;
+        if (gapPrev > longGap) add(A, s - guard, s - guard);
+        add(A, s, s + sh);
+        const double gapNext = i + 1 < count ? double(n[i + 1].start) - e : 1e18;
+        if (gapNext > join) {
+            add(A, e, e + sh);
+            if (gapNext > longGap) add(A, e + guard, e + guard);
+        }
+    }
+    // garante que o tempo nunca anda para trás nem encolhe demais
+    for (int k = 1; k < A.n; ++k) {
+        const double ds = A.src[k] - A.src[k - 1];
+        A.dst[k] = std::max(A.dst[k], A.dst[k - 1] + kMinR * ds);
+        A.dst[k] = std::min(A.dst[k], A.dst[k - 1] + kMaxR * ds);
+    }
+}
+
+inline void window(const EditNote* n, int count, double t, double sr, int& i0, int& i1)
+{
+    // última nota que começa até t + margem
+    const double tt = t + 0.4 * sr;
     int lo = 0, hi = count - 1, k = -1;
-    while (lo <= hi) {
-        const int mid = (lo + hi) / 2;
-        if (n[mid].start <= t + maxShift) { k = mid; lo = mid + 1; }
-        else hi = mid - 1;
-    }
-    for (int j = k; j >= 0 && j > k - 4; --j) {
-        const int64_t d = int64_t(double(n[j].timeShift) * sr);
-        if (t >= n[j].start + d && t < n[j].end + d) return j;
-    }
-    return -1;
+    while (lo <= hi) { const int m = (lo + hi) / 2; if (double(n[m].start) <= tt) { k = m; lo = m + 1; } else hi = m - 1; }
+    i0 = std::max(0, k - 8);
+    i1 = std::min(count - 1, std::max(k, 0) + 2);
+}
+
+inline double eval(const Anchors& A, double t, bool toSrc)
+{
+    const double* x = toSrc ? A.dst : A.src;
+    const double* y = toSrc ? A.src : A.dst;
+    if (A.n == 0) return t;
+    if (t <= x[0]) return t + (y[0] - x[0]);
+    if (t >= x[A.n - 1]) return t + (y[A.n - 1] - x[A.n - 1]);
+    int k = 1;
+    while (k < A.n - 1 && x[k] < t) ++k;
+    const double span = x[k] - x[k - 1];
+    const double f = span > 0 ? (t - x[k - 1]) / span : 0.0;
+    return y[k - 1] + f * (y[k] - y[k - 1]);
+}
+} // namespace warp
+
+// de onde vem o som que toca no instante t (t = onde vai soar)
+inline double warpToSrc(const EditNote* n, int count, double t, double sr)
+{
+    if (!n || count <= 0) return t;
+    int i0, i1; warp::window(n, count, t, sr, i0, i1);
+    warp::Anchors A; warp::build(n, count, i0, i1, sr, A);
+    return warp::eval(A, t, true);
+}
+
+// onde vai soar o que foi cantado no instante t
+inline double warpToDst(const EditNote* n, int count, double t, double sr)
+{
+    if (!n || count <= 0) return t;
+    int i0, i1; warp::window(n, count, t, sr, i0, i1);
+    warp::Anchors A; warp::build(n, count, i0, i1, sr, A);
+    return warp::eval(A, t, false);
+}
+
+// quanto a nota i pode andar (s) sem atropelar as vizinhas
+inline void shiftRange(const EditNote* n, int count, int i, double sr, float& lo, float& hi)
+{
+    using namespace warp;
+    double l = -0.15, h = 0.15;
+    const double s = double(n[i].start), e = double(n[i].end);
+    const double guard = kGuard * sr, join = kJoin * sr, longGap = 2.0 * kGuard * sr;
+    // ponto anterior
+    double ps, pd;
+    const double gapPrev = i > 0 ? s - double(n[i - 1].end) : 1e18;
+    if (gapPrev > longGap) { ps = s - guard; pd = ps; }
+    else if (gapPrev > join) { ps = double(n[i - 1].end); pd = ps + double(n[i - 1].timeShift) * sr; }
+    else { ps = double(n[i - 1].start); pd = ps + double(n[i - 1].timeShift) * sr; }
+    l = std::max(l, (pd + kMinR * (s - ps) - s) / sr);
+    h = std::min(h, (pd + kMaxR * (s - ps) - s) / sr);
+    // ponto seguinte (a partir do início, se colada; do fim, se há pausa)
+    const double gapNext = i + 1 < count ? double(n[i + 1].start) - e : 1e18;
+    double from = s, ns, nd;
+    if (gapNext > longGap) { from = e; ns = e + guard; nd = ns; }
+    else if (gapNext > join) { from = e; ns = double(n[i + 1].start); nd = ns + double(n[i + 1].timeShift) * sr; }
+    else { ns = double(n[i + 1].start); nd = ns + double(n[i + 1].timeShift) * sr; }
+    h = std::min(h, (nd - kMinR * (ns - from) - from) / sr);
+    l = std::max(l, (nd - kMaxR * (ns - from) - from) / sr);
+    lo = float(l); hi = float(std::max(l, h));
+}
+
+// muda o tempo da nota i dentro do permitido; devolve o valor aplicado
+inline float setShift(std::vector<EditNote>& notes, int i, float v, double sr)
+{
+    float lo, hi;
+    shiftRange(notes.data(), int(notes.size()), i, sr, lo, hi);
+    notes[size_t(i)].timeShift = std::max(lo, std::min(hi, v));
+    return notes[size_t(i)].timeShift;
 }
 
 // mediana do miolo (20% a 80%) dos pontos com voz
@@ -222,15 +328,19 @@ inline int quantizeNotes(std::vector<EditNote>& notes, const Analysis& a, double
     const double sr = a.sampleRate.load();
     const double step = 60.0 / std::max(1.0, a.bpm.load()) * sr * grid; // amostras por divisão
     const double origin = a.bar1Frame.load();
-    int moved = 0;
-    for (EditNote& n : notes) {
-        if (n.flags & kNoteKept) continue;
+    std::vector<float> want(notes.size()), before(notes.size());
+    for (size_t i = 0; i < notes.size(); ++i) {
+        const EditNote& n = notes[i];
+        before[i] = n.timeShift;
         const double g = origin + std::round((double(n.start) - origin) / step) * step;
-        double sh = (g - double(n.start)) / sr * double(strength);
-        sh = std::max(-0.15, std::min(0.15, sh));
-        if (std::fabs(sh - double(n.timeShift)) > 1e-4) ++moved;
-        n.timeShift = float(sh);
+        want[i] = (n.flags & kNoteKept) ? n.timeShift
+                : float(std::max(-0.15, std::min(0.15, (g - double(n.start)) / sr * double(strength))));
     }
+    // duas passadas: cada nota vai até onde as vizinhas deixam
+    for (int pass = 0; pass < 2; ++pass)
+        for (size_t i = 0; i < notes.size(); ++i) setShift(notes, int(i), want[i], sr);
+    int moved = 0;
+    for (size_t i = 0; i < notes.size(); ++i) if (std::fabs(notes[i].timeShift - before[i]) > 1e-4f) ++moved;
     return moved;
 }
 

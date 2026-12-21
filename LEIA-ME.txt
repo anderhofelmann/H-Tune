@@ -27,7 +27,8 @@ EDITOR DE NOTAS (aba "Editor de notas")
      em "Parar análise".
   2. Arraste os blocos para cima/baixo para mudar a nota, ou use "Afinar tudo".
   3. Na faixa Volume, arraste para mudar o volume de cada nota.
-  4. Ferramenta "Tempo": arraste a nota para os lados (até 150 ms).
+  4. Ferramenta "Tempo": arraste a nota para os lados (até 150 ms); a
+     nota vizinha estica ou encurta junto, sem sobrepor.
      "Quantizar" coloca todas as notas na grade do andamento do Ardour.
   5. "Timbre" deixa a voz mais clara ou mais escura sem mudar a nota.
   Edite a gravação no Ardour antes de analisar: as correções ficam presas à
