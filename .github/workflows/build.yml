@@ -68,7 +68,7 @@ jobs:
           case "$VERSAO" in v*) VERSAO="${VERSAO#v}" ;; *) VERSAO="0.1.0-dev-${GITHUB_SHA::7}" ;; esac
           case "${{ matrix.arch }}" in x86_64) ARQ=amd64 ;; aarch64) ARQ=arm64 ;; esac
           DEB=$(./empacotar-deb.sh "$VERSAO" "$ARQ")
-          dpkg-deb -I "$DEB" | head -12
+          dpkg-deb -f "$DEB" Package Version Architecture Depends
 
       - uses: actions/upload-artifact@v4
         with:
