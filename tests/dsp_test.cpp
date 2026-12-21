@@ -214,6 +214,19 @@ int main(int argc, char** argv)
         check(snr > 25, buf);
     }
 
+    // nota longa com a naturalidade padrão (65%): chega na nota certa
+    {
+        const std::vector<Note> m2 = {{63, 1.2, +65}, {72, 1.2, +30}};
+        const auto in = makeVoice(m2, true);
+        Section crom{1, 0, kScaleChromatic};
+        Engine e; e.prepare(SR); e.setSections(&crom, 1); e.amount = 1.f; e.naturalness = 0.65f;
+        const auto p = analyzePitch(run(e, in));
+        auto mean = [&](int a, int b) { double s = 0; int c = 0; for (int k = a; k < b; ++k) if (p[k] > 0) { s += p[k]; ++c; } return c ? s / c : 0; };
+        const double a = mean(40, 110), b = mean(160, 230);
+        char buf[160]; std::snprintf(buf, sizeof buf, "notas longas (naturalidade 65%%): 63,65 → %.3f e 72,30 → %.3f", a, b);
+        check(std::fabs(a - 64) < 0.03 && std::fabs(b - 72) < 0.03, buf);
+    }
+
     // escala menor: Lá menor puxa Sol♯ cantado (68,4) para Lá (69) ou Sol (67)
     {
         const std::vector<Note> m2 = {{68, 0.8, +40}};
