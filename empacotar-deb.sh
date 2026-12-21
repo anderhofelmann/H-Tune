@@ -79,6 +79,7 @@ exit 0
 POST
 chmod 755 "$RAIZ/DEBIAN/postinst"
 
-SAIDA="${NOME}_${VDEB}_${ARQ}.deb"
+# nome do arquivo sem "~" (o GitHub troca "~" por "." ao publicar)
+SAIDA="${NOME}_${VERSAO#v}_${ARQ}.deb"
 dpkg-deb --root-owner-group --build "$RAIZ" "$SAIDA" >/dev/null
 echo "$SAIDA"

@@ -6,7 +6,7 @@ Pode ter falhas. Use em cópias dos seus projetos.
 
 INSTALAR (jeito mais fácil)
   Baixe o arquivo .deb na página Releases do GitHub, dê dois cliques nele e
-  escolha Instalar. Ou no terminal: sudo apt install ./h-tune_…_amd64.deb
+  escolha Instalar. Ou no terminal: sudo apt install ./h-tune_*_amd64.deb
   Remover: sudo apt remove h-tune
 
 INSTALAR SEM SENHA (este pacote .tar.gz)

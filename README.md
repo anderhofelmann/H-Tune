@@ -59,7 +59,7 @@ Medido com voz sintética (vogal "a" com vibrato, notas desafinadas de 15 a 38 c
 1. Na página [Releases](https://github.com/anderhofelmann/H-Tune/releases), baixe o `.deb` da sua máquina: `h-tune_…_amd64.deb` (Intel/AMD, a maioria) ou `h-tune_…_arm64.deb` (ARM).
 2. Dê dois cliques no arquivo e escolha **Instalar** (o Ubuntu pede a sua senha). Se preferir o terminal, na pasta do arquivo:
    ```bash
-   sudo apt install ./h-tune_0.1.0~alfa_amd64.deb
+   sudo apt install ./h-tune_*_amd64.deb
    ```
 3. No Ardour, adicione **H-Tune** na faixa de voz. Se não aparecer: *Janela → Gerenciador de Plugins → Procurar novos plugins*.
 
